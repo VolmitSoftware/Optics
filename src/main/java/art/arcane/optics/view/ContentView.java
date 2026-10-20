@@ -1,6 +1,7 @@
 package art.arcane.optics.view;
 
 import art.arcane.optics.fidelity.BlockEntitySample;
+import art.arcane.optics.stream.BiomeVisual;
 import art.arcane.optics.math.BlockBox;
 import java.util.UUID;
 
@@ -12,6 +13,10 @@ public interface ContentView<B, M> extends BlockView<B> {
     M material(int x, int y, int z);
 
     String sampleBiome(int x, int y, int z);
+
+    default BiomeVisual biomeVisual(int x, int y, int z) {
+        return null;
+    }
 
     int biomeId(int x, int y, int z);
 

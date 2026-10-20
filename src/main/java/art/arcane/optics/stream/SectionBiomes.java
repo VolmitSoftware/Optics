@@ -1,18 +1,27 @@
 package art.arcane.optics.stream;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Arrays;
 import java.util.Objects;
 
-public record SectionBiomes(List<String> palette, byte[] indices) {
+public record SectionBiomes(List<String> palette, byte[] indices, Map<String, BiomeVisual> visuals) {
     public static final SectionBiomes NONE = new SectionBiomes(List.of(), new byte[0]);
     public static final int PADDING = 8;
     public static final int WIDTH = 8;
     public static final int CELLS = WIDTH * WIDTH * WIDTH;
     public static final int INDEX_BYTES = CELLS * 2;
 
+    public SectionBiomes(List<String> palette, byte[] indices) {
+        this(palette, indices, Map.of());
+    }
+
     public SectionBiomes {
         palette = List.copyOf(palette);
+        visuals = Map.copyOf(visuals);
+        if (!palette.containsAll(visuals.keySet())) {
+            throw new IllegalArgumentException("Biome visuals reference entries outside the palette");
+        }
         indices = Objects.requireNonNull(indices, "indices").clone();
         if (palette.size() > CELLS || indices.length != (palette.size() > 1 ? INDEX_BYTES : 0)) {
             throw new IllegalArgumentException("invalid section biome palette or indices");
@@ -36,12 +45,12 @@ public record SectionBiomes(List<String> palette, byte[] indices) {
 
     @Override
     public boolean equals(Object other) {
-        return other instanceof SectionBiomes biomes && palette.equals(biomes.palette) && Arrays.equals(indices, biomes.indices);
+        return other instanceof SectionBiomes biomes && palette.equals(biomes.palette) && visuals.equals(biomes.visuals) && Arrays.equals(indices, biomes.indices);
     }
 
     @Override
     public int hashCode() {
-        return 31 * palette.hashCode() + Arrays.hashCode(indices);
+        return 31 * (31 * palette.hashCode() + Arrays.hashCode(indices)) + visuals.hashCode();
     }
 
     public String biome(int cell) {

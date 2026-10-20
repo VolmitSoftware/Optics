@@ -7,6 +7,8 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.UUID;
 import java.util.zip.DataFormatException;
 import java.util.zip.Deflater;
@@ -655,6 +657,7 @@ public final class ViewStreamCodec {
                 out.u16(m.biomes().palette().size());
                 for (String biome : m.biomes().palette()) {
                     out.string(biome);
+                    writeBiomeVisual(out, m.biomes().visuals().get(biome));
                 }
                 out.bytes(m.biomes().indices());
             }
@@ -1067,17 +1070,37 @@ public final class ViewStreamCodec {
         };
     }
 
+    private static void writeBiomeVisual(ViewStreamWriter out, BiomeVisual visual) {
+        out.u8(visual == null ? 0 : 1);
+        if (visual == null) {
+            return;
+        }
+        visual.write(out);
+    }
+
     private static SectionBiomes readSectionBiomes(ViewStreamReader in) throws ViewStreamProtocolException {
         int count = in.u16();
         if (count > SectionBiomes.CELLS) {
             throw new ViewStreamProtocolException("section biome palette exceeds " + SectionBiomes.CELLS + " entries");
         }
         List<String> palette = new ArrayList<String>(count);
+        Map<String, BiomeVisual> visuals = new HashMap<>(count);
         for (int i = 0; i < count; i++) {
-            palette.add(in.string());
+            String key = in.string();
+            palette.add(key);
+            if (readFlag(in)) {
+                try {
+                    BiomeVisual visual = BiomeVisual.read(in);
+                    if (visuals.put(key, visual) != null) {
+                        throw new ViewStreamProtocolException("Repeated biome visual definition " + key);
+                    }
+                } catch (IllegalArgumentException invalid) {
+                    throw new ViewStreamProtocolException("Invalid biome visual definition " + key, invalid);
+                }
+            }
         }
         try {
-            return new SectionBiomes(palette, in.bytes(count > 1 ? SectionBiomes.INDEX_BYTES : 0));
+            return new SectionBiomes(palette, in.bytes(count > 1 ? SectionBiomes.INDEX_BYTES : 0), visuals);
         } catch (IllegalArgumentException invalid) {
             throw new ViewStreamProtocolException("invalid section biomes", invalid);
         }

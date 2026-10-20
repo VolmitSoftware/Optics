@@ -24,6 +24,7 @@ view_stats C2S 0 0 0
 plate_refused C2S 0 0 0
 mesh_begin S2C ffffffff0001ffef 14 0
 mesh_section S2C ffffffff0001ffef 15 0
+mesh_section_custom_biome S2C ffffffff0001ffef 15 0
 mesh_section_biomes S2C ffffffff0001ffef 15 0
 mesh_drop S2C ffffffff0001ffef 16 0
 mesh_ack C2S 0 0 0

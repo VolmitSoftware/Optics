@@ -4,6 +4,7 @@ import art.arcane.optics.math.BlockBox;
 
 import art.arcane.optics.stream.BrickLightSource;
 import art.arcane.optics.stream.SectionBiomes;
+import art.arcane.optics.stream.BiomeVisual;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.view.ContentView;
@@ -24,6 +25,9 @@ final class PlateEnvironmentTest {
         ContentView<String, String> view = mock(ContentView.class);
         when(view.sampleBiome(anyInt(), anyInt(), anyInt())).thenAnswer(call -> (int) call.getArgument(0) < 0 ? "test:west" : "test:east");
         when(view.getLight(anyInt(), anyInt(), anyInt())).thenAnswer(call -> ContentView.packLight(13, (int) call.getArgument(1) & 15));
+        BiomeVisual visual = new BiomeVisual(0.7F, 0.8F, true, BiomeVisual.TemperatureModifier.NONE,
+            0x123456, -1, -1, 0xABCDEF, BiomeVisual.GrassModifier.SWAMP);
+        when(view.biomeVisual(anyInt(), anyInt(), anyInt())).thenReturn(visual);
         Frame frame = Frame.canonical(Face.N);
         OpticTransform transform = OpticTransform.between(frame, 0, 0, 0, frame, -8, 0, 0);
         PlateEnvironment environment = PlateEnvironment.capture(new BlockBox(0, -16, 0, 16, 16, 16), transform, view);
@@ -35,6 +39,8 @@ final class PlateEnvironmentTest {
         byte[] sky = new byte[2048];
         environment.fill(0, -1, 0, block, sky);
         assertEquals("test:west", environment.biomes().biome(SectionBiomes.cell(0, 0, 0)));
+        assertEquals(visual, environment.biomes().visuals().get("test:west"));
+        assertEquals(visual, environment.biomes().visuals().get("test:east"));
         assertEquals("test:east", environment.biomes().biome(SectionBiomes.cell(12, 0, 0)));
         assertEquals(13, BrickLightSource.nibble(sky, 4095));
         assertEquals(15, BrickLightSource.nibble(block, 4095));

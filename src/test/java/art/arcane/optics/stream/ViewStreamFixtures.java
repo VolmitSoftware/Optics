@@ -8,6 +8,7 @@ import art.arcane.optics.math.Face;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import art.arcane.optics.entity.EntitySnapshot;
@@ -65,6 +66,10 @@ final class ViewStreamFixtures {
         out.add(new Vector("plate_refused", new ViewStreamMessage.PlateRefused(7, 3), ViewStreamCapability.NONE, 0, 0));
         out.add(new Vector("mesh_begin", new ViewStreamMessage.MeshBegin(7, 12, new BlockBox(-512, -64, -512, 1024, 512, 512), 1024), ViewStreamCapability.ALL, 14, 0));
         out.add(new Vector("mesh_section", new ViewStreamMessage.MeshSection(7, 12, -32, 4, -10, 1, 3, litBrick(0), new SectionBiomes(List.of("minecraft:plains"), new byte[0])), ViewStreamCapability.ALL, 15, 0));
+        out.add(new Vector("mesh_section_custom_biome", new ViewStreamMessage.MeshSection(7, 12, -32, 4, -10, 1, 3,
+            litBrick(0), new SectionBiomes(List.of("iris:biomes/test"), new byte[0], Map.of("iris:biomes/test",
+                new BiomeVisual(0.7F, 0.8F, true, BiomeVisual.TemperatureModifier.FROZEN, 0x123456, 0x456789,
+                    0x789ABC, 0xABCDEF, BiomeVisual.GrassModifier.SWAMP)))), ViewStreamCapability.ALL, 15, 0));
         out.add(new Vector("mesh_section_biomes", new ViewStreamMessage.MeshSection(7, 12, -32, 4, -10, 1, 3,
             Brick.empty(0), biomeHalo()), ViewStreamCapability.ALL, 15, 0));
         out.add(new Vector("mesh_drop", new ViewStreamMessage.MeshDrop(7, 12, -32, 4, -10), ViewStreamCapability.ALL, 16, 0));

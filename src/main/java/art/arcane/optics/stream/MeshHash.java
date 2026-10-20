@@ -141,7 +141,14 @@ public final class MeshHash {
                 indices[cell * 2 + 1] = (byte) (index >>> 8);
             }
         }
-        return new SectionBiomes(List.copyOf(dictionary.keySet()), indices);
+        Map<String, BiomeVisual> visuals = new HashMap<>();
+        for (String key : dictionary.keySet()) {
+            BiomeVisual visual = original.visuals().get(key);
+            if (visual != null) {
+                visuals.put(key, visual);
+            }
+        }
+        return new SectionBiomes(List.copyOf(dictionary.keySet()), indices, visuals);
     }
 
     private record ResolvedPalette(String[] names, boolean reuseIndices) {

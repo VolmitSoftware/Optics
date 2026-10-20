@@ -196,6 +196,7 @@ final class MeshStream<B> {
             entry.pending = false;
             entry.queued = false;
             entry.awaiting = true;
+            entry.reusing = false;
             state.awaiting.add(entry);
             entry.started = now;
             pending--;
@@ -356,7 +357,15 @@ final class MeshStream<B> {
             if (message.available()) {
                 state.cached.put(coordinate, claim.hash());
             } else {
-                state.cached.remove(coordinate);
+                state.cached.remove(coordinate, claim.hash());
+                Entry<B> entry = state.entries.get(coordinate);
+                if (entry != null && entry.awaiting && entry.reusing && entry.reuseHash == claim.hash()) {
+                    state.entries.remove(coordinate);
+                    state.awaiting.remove(entry);
+                    state.residents.remove(entry);
+                    release(entry);
+                    state.initialCursor = 0;
+                }
             }
         }
         return true;
@@ -365,7 +374,13 @@ final class MeshStream<B> {
     synchronized boolean reuse(Ready<B> next, long hash) {
         State<B> state = states.get(next.slot.key);
         Long claimed = state == null ? null : state.cached.get(next.coordinate);
-        return state != null && state.generation == next.generation && claimed != null && claimed.longValue() == hash && current(next);
+        if (state == null || state.generation != next.generation || claimed == null || claimed.longValue() != hash || !current(next)) {
+            return false;
+        }
+        Entry<B> entry = state.entries.get(next.coordinate);
+        entry.reusing = true;
+        entry.reuseHash = hash;
+        return true;
     }
 
     synchronized boolean current(Ready<B> next) {
@@ -538,6 +553,8 @@ final class MeshStream<B> {
         private boolean pending;
         private boolean queued;
         private boolean awaiting;
+        private boolean reusing;
+        private long reuseHash;
         private boolean hasHash;
         private long contentHash;
         private int backingState;

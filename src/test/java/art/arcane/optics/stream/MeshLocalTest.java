@@ -10,11 +10,56 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import art.arcane.optics.client.MeshPlan;
 
 final class MeshLocalTest {
+    @Test
+    void missingReuseRecapturesTheSectionWithoutCancellingItsFullReplacement() {
+        Fixture fixture = new Fixture(false, false);
+        MeshStream.Ready<String> original = fixture.nextReady(2, 12);
+        MeshPlan.Coordinate coordinate = original.coordinate();
+        ViewStreamMessage.MeshClaim claim = new ViewStreamMessage.MeshClaim(coordinate.x(), coordinate.y(), coordinate.z(), 41);
+        assertFalse(fixture.stream.unchanged(original, 19, 0));
+        assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, original.generation(), 1, true, List.of(claim))));
+        assertTrue(fixture.stream.reuse(original, 41));
+        assertFalse(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, original.generation() + 1, 2, false, List.of(claim))));
+        assertTrue(fixture.stream.current(original));
+        assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, original.generation(), 2, false,
+            List.of(new ViewStreamMessage.MeshClaim(coordinate.x(), coordinate.y(), coordinate.z(), 42)))));
+        assertTrue(fixture.stream.current(original));
+        assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, original.generation(), 3, false, List.of(claim))));
+        assertFalse(fixture.stream.current(original));
+        assertFalse(fixture.stream.acknowledge(new ViewStreamMessage.MeshAck(1, original.generation(),
+            coordinate.x(), coordinate.y(), coordinate.z(), original.revision())));
+        MeshStream.Ready<String> replacement = null;
+        for (int tick = 14; tick < 30; tick++) {
+            fixture.refresh(tick);
+            MeshStream.Ready<String> ready;
+            while ((ready = fixture.stream.poll(tick * SessionHarness.TICK_NANOS)) != null) {
+                if (ready.coordinate().equals(coordinate)) {
+                    replacement = ready;
+                } else {
+                    assertTrue(fixture.stream.acknowledge(new ViewStreamMessage.MeshAck(1, ready.generation(),
+                        ready.coordinate().x(), ready.coordinate().y(), ready.coordinate().z(), ready.revision())));
+                }
+            }
+        }
+        assertNotNull(replacement);
+        assertTrue(replacement.revision() > original.revision());
+        assertFalse(fixture.stream.unchanged(replacement, 19, 0));
+        assertFalse(fixture.stream.reuse(replacement, 41));
+        assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, original.generation(), 4, false, List.of(claim))));
+        assertTrue(fixture.stream.current(replacement));
+        assertTrue(fixture.stream.acknowledge(new ViewStreamMessage.MeshAck(1, replacement.generation(),
+            coordinate.x(), coordinate.y(), coordinate.z(), replacement.revision())));
+        assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, original.generation(), 5, false, List.of(claim))));
+        fixture.stream.beginTick();
+        fixture.stream.refresh(fixture.slot, fixture.access, "observer", 31, MeshStream.TIMEOUT_NANOS * 2, false, fixture.eye);
+    }
+
     @Test
     void cachedClaimsRequireCurrentGenerationSequenceKnownKeyAndValidBounds() {
         Fixture fixture = new Fixture(false, false);

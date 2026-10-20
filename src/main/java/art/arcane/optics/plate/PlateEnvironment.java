@@ -4,6 +4,9 @@ import art.arcane.optics.math.BlockBox;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Map;
+import java.util.HashMap;
+import art.arcane.optics.stream.BiomeVisual;
 
 import art.arcane.optics.stream.BrickLightSource;
 import art.arcane.optics.stream.SectionBiomes;
@@ -24,7 +27,7 @@ public final class PlateEnvironment implements BrickLightSource {
         for (String key : biomes.palette()) {
             memory += 48 + key.length() * 2L;
         }
-        bytes = memory;
+        bytes = memory + biomes.visuals().size() * 96L;
     }
 
     public static PlateEnvironment capture(BlockBox box, OpticTransform transform, ContentView<?, ?> view) {
@@ -33,6 +36,7 @@ public final class PlateEnvironment implements BrickLightSource {
         }
         double[] remote = new double[3];
         ArrayList<String> palette = new ArrayList<String>();
+        Map<String, BiomeVisual> visuals = new HashMap<>();
         byte[] indices = new byte[SectionBiomes.INDEX_BYTES];
         for (int cell = 0; cell < SectionBiomes.CELLS; cell++) {
             transform.snappedPointInto(box.minX() + (cell % SectionBiomes.WIDTH) * 4 - SectionBiomes.PADDING + 2.0D,
@@ -46,6 +50,10 @@ public final class PlateEnvironment implements BrickLightSource {
             if (index < 0) {
                 index = palette.size();
                 palette.add(biome);
+                BiomeVisual visual = view.biomeVisual((int) Math.floor(remote[0]), (int) Math.floor(remote[1]), (int) Math.floor(remote[2]));
+                if (visual != null) {
+                    visuals.put(biome, visual);
+                }
             }
             indices[cell * 2] = (byte) index;
             indices[cell * 2 + 1] = (byte) (index >>> 8);
@@ -62,7 +70,7 @@ public final class PlateEnvironment implements BrickLightSource {
             BrickLightSource.setNibble(block, cell, ContentView.unpackBlockLight(light));
             BrickLightSource.setNibble(sky, cell, ContentView.unpackSkyLight(light));
         }
-        return new PlateEnvironment(new SectionBiomes(palette, palette.size() == 1 ? new byte[0] : indices), new Light(block, sky));
+        return new PlateEnvironment(new SectionBiomes(palette, palette.size() == 1 ? new byte[0] : indices, visuals), new Light(block, sky));
     }
 
     public SectionBiomes biomes() {

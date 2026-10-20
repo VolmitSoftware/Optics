@@ -21,6 +21,30 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 final class MeshReuseHashTest {
     @Test
+    void changedCustomColorsInvalidateHashesAndPaletteReorderingPreservesThem() throws ViewStreamProtocolException {
+        String first = "iris:biomes/first";
+        String second = "iris:biomes/second";
+        BiomeVisual visual = new BiomeVisual(0.7F, 0.8F, true, BiomeVisual.TemperatureModifier.NONE,
+            0x123456, -1, -1, 0xABCDEF, BiomeVisual.GrassModifier.NONE);
+        BiomeVisual changed = new BiomeVisual(0.7F, 0.8F, true, BiomeVisual.TemperatureModifier.NONE,
+            0x654321, -1, -1, 0xABCDEF, BiomeVisual.GrassModifier.NONE);
+        byte[] indices = new byte[SectionBiomes.INDEX_BYTES];
+        byte[] reordered = new byte[SectionBiomes.INDEX_BYTES];
+        for (int index = 0; index < SectionBiomes.CELLS; index++) {
+            indices[index * 2] = (byte) (index % 2);
+            reordered[index * 2] = (byte) (1 - index % 2);
+        }
+        Map<String, BiomeVisual> visuals = Map.of(first, visual, second, changed);
+        Brick brick = Brick.single(0, 7);
+        long hash = MeshHash.resolved(section(brick, new SectionBiomes(List.of(first, second), indices, visuals)), 71,
+            ignored -> "minecraft:stone");
+        assertEquals(hash, MeshHash.resolved(section(brick, new SectionBiomes(List.of(second, first), reordered, visuals)), 71,
+            ignored -> "minecraft:stone"));
+        assertNotEquals(hash, MeshHash.resolved(section(brick, new SectionBiomes(List.of(first, second), indices,
+            Map.of(first, changed, second, changed))), 71, ignored -> "minecraft:stone"));
+    }
+
+    @Test
     void packedIndexReusePreservesExpandedCanonicalHashAtEverySupportedWidth() throws ViewStreamProtocolException {
         IntFunction<String> names = id -> "test:block_" + id;
         for (int size : new int[] {2, 3, 5, 17, 257}) {
@@ -95,7 +119,7 @@ final class MeshReuseHashTest {
         Arrays.fill(sky, (byte) 0xff);
         Brick brick = Brick.single(0, 7).withLight(block, sky).withBlockEntities(new Brick.BlockEntityCell[] {
             new Brick.BlockEntityCell(12, new byte[] {1, 2, 3}), new Brick.BlockEntityCell(4, new byte[] {4, 5})});
-        assertEquals(5406074095276224041L, MeshHash.resolved(section(brick,
+        assertEquals(4014435771239738927L, MeshHash.resolved(section(brick,
             new SectionBiomes(List.of("minecraft:plains"), new byte[0])), 71, names));
     }
 

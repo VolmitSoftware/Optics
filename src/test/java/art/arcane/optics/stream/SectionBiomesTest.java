@@ -3,6 +3,7 @@ package art.arcane.optics.stream;
 import art.arcane.optics.internal.stream.FrameSplitter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import art.arcane.optics.math.BlockBox;
 import org.junit.jupiter.api.Test;
@@ -12,6 +13,17 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 final class SectionBiomesTest {
+    @Test
+    void customBiomeVisualsSurviveWireEncodingAndAffectSectionIdentity() throws ViewStreamProtocolException {
+        String key = "iris:biomes/" + "a".repeat(64);
+        BiomeVisual visual = new BiomeVisual(0.7F, 0.8F, true, BiomeVisual.TemperatureModifier.NONE,
+            0x123456, 0x456789, 0x789ABC, 0xABCDEF, BiomeVisual.GrassModifier.NONE);
+        SectionBiomes biomes = new SectionBiomes(List.of(key), new byte[0], Map.of(key, visual));
+        ViewStreamMessage.MeshSection section = new ViewStreamMessage.MeshSection(1, 2, 0, 0, 0, 3, 0, Brick.empty(0), biomes);
+        assertEquals(section, ViewStreamFixtures.CODEC.decodeS2C(ViewStreamFixtures.CODEC.encodeS2C(section, 1, 0), ViewStreamCapability.ALL).message());
+        assertTrue(!biomes.equals(new SectionBiomes(List.of(key), new byte[0])));
+    }
+
     @Test
     void biomePayloadCountsTowardNegotiatedFrameBudget() throws ViewStreamProtocolException {
         Brick.BlockEntityCell[] entities = new Brick.BlockEntityCell[24];
