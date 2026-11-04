@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 final class RenderPathDecisionTest {
     private static final RenderModules MODULES = new RenderModules()
         .register(RenderModule.of("sodium", "sodium.class", true, RenderRole.TERRAIN))
-        .register(RenderModule.of("metal_shaders", "metal.class", false, RenderRole.TERRAIN, RenderRole.SHADING))
+        .register(RenderModule.of("metal_shaders", "metal.class", false, RenderRole.TERRAIN, RenderRole.SHADING).withSharedTerrain())
         .register(RenderModule.builtin("vanilla", true, RenderRole.TERRAIN));
 
     @Test
@@ -34,7 +34,26 @@ final class RenderPathDecisionTest {
             "device Metal has no shader clip planes",
             "device Metal has no stencil attachment",
             "terrain owner metal_shaders cannot be clipped",
+            "terrain owner metal_shaders keeps one terrain store for the client",
             "clip shaders are not ready"), decision.reasons());
+    }
+
+    @Test
+    void sharedTerrainKeepsOneWorldRendererAndStreamsViewsEvenOnOpenGl() {
+        RenderModules modules = new RenderModules()
+            .register(RenderModule.of("shared", "shared.class", true, RenderRole.TERRAIN).withSharedTerrain())
+            .register(RenderModule.builtin("vanilla", true, RenderRole.TERRAIN));
+        RenderEnvironment shared = modules.resolve(new FakeRenderProbe().with("shared.class").device("OpenGL"));
+        RenderEnvironment vanilla = modules.resolve(new FakeRenderProbe().device("OpenGL"));
+        assertFalse(shared.worldRendererPerLevel());
+        assertTrue(vanilla.worldRendererPerLevel());
+        assertEquals(List.of("terrain owner shared keeps one terrain store for the client"), RenderPathDecision.decide(shared, true).reasons());
+        assertTrue(RenderPathDecision.decide(vanilla, true).stencilViews());
+    }
+
+    @Test
+    void onlyATerrainOwnerMayClaimASharedTerrainStore() {
+        assertThrows(IllegalArgumentException.class, () -> RenderModule.of("shading", "shading.class", false, RenderRole.SHADING).withSharedTerrain());
     }
 
     @Test

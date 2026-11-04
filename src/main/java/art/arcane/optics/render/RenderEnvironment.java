@@ -57,6 +57,12 @@ public final class RenderEnvironment {
         return terrain != null && terrain.clipsTerrain();
     }
 
+    /** Whether the host may give each world its own renderer; false when the terrain owner keeps one store for the client. */
+    public boolean worldRendererPerLevel() {
+        RenderModule terrain = owners.get(RenderRole.TERRAIN);
+        return terrain == null || !terrain.sharedTerrain();
+    }
+
     public RenderEnvironment withDevice(RenderDevice device) {
         return new RenderEnvironment(device, present, owners);
     }

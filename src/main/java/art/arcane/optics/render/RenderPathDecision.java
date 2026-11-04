@@ -35,6 +35,9 @@ public record RenderPathDecision(PortalRenderPath path, List<String> reasons) {
             if (!terrain.clipsTerrain()) {
                 reasons.add("terrain owner " + terrain.id() + " cannot be clipped");
             }
+            if (terrain.sharedTerrain()) {
+                reasons.add("terrain owner " + terrain.id() + " keeps one terrain store for the client");
+            }
         }, () -> reasons.add("no module owns terrain"));
         if (!clipShadersReady) {
             reasons.add("clip shaders are not ready");
