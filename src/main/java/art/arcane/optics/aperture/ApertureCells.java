@@ -30,7 +30,6 @@ public final class ApertureCells implements CellAperture {
         this.area = area;
         blockKeys.clear();
         blockPositions.clear();
-        blockKeys.ensureCapacity(getBoundingBlockVolume());
         for (int x = (int) Math.floor(area.getXa()); x <= (int) Math.floor(area.getXb()); x++) {
             for (int y = (int) Math.floor(area.getYa()); y <= (int) Math.floor(area.getYb()); y++) {
                 for (int z = (int) Math.floor(area.getZa()); z <= (int) Math.floor(area.getZb()); z++) {
