@@ -11,6 +11,10 @@ public interface ViewStreamHooks<O> {
 
     void onClose(O peer);
 
+    default String clientState(O peer, String state, int clientDataVersion) {
+        return state;
+    }
+
     static <O> ViewStreamHooks<O> none() {
         return new ViewStreamHooks<O>() {
             @Override

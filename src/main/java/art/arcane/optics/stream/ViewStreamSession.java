@@ -82,6 +82,7 @@ public final class ViewStreamSession<O, B> {
     private String brandTag;
     private int nextPortalKey;
     private SessionPalette.Cursor cursor;
+    private volatile int clientDataVersion;
     private FrameSplitter splitter;
     private long laneCaps;
     private boolean laneOpen;
@@ -141,6 +142,14 @@ public final class ViewStreamSession<O, B> {
 
     public long caps() {
         return caps;
+    }
+
+    public int clientDataVersion() {
+        return clientDataVersion;
+    }
+
+    public boolean crossVersion() {
+        return clientDataVersion != 0 && clientDataVersion != platform.mcDataVersion();
     }
 
     public boolean nativeRendererSelected() {
@@ -529,7 +538,7 @@ public final class ViewStreamSession<O, B> {
 
     private ViewStreamInbound onHello(ViewStreamMessage.Hello hello, long now) {
         if (nativeRendererSelected() && hello.wire() == ViewStreamLimits.WIRE_VERSION
-            && hello.mcDataVersion() == platform.mcDataVersion() && ViewStreamCapability.MESH_RENDER.in(hello.clientCaps())) {
+            && ViewStreamCapability.MESH_RENDER.in(hello.clientCaps())) {
             recovery.compareAndSet(null, ViewStreamMessage.ResetReason.PROTOCOL);
             return ViewStreamInbound.HANDLED;
         }
@@ -550,6 +559,7 @@ public final class ViewStreamSession<O, B> {
             }
             ViewStreamMessage.Accept accept = handshake.accepted();
             caps = accept.caps();
+            clientDataVersion = hello.mcDataVersion();
             sessionId = accept.sessionId();
             window = new ViewStreamAckWindow(accept.ackWindowFrames());
             inbox.add(new Open<B>(accept));
@@ -1223,6 +1233,19 @@ public final class ViewStreamSession<O, B> {
         return deadline != 0L && now - deadline >= 0L;
     }
 
+    private List<ViewStreamMessage.PaletteEntry> pendingPalette(int[] referencedIds) {
+        List<ViewStreamMessage.PaletteEntry> entries = cursor.pending(referencedIds);
+        if (entries.isEmpty() || !crossVersion()) {
+            return entries;
+        }
+        int version = clientDataVersion;
+        List<ViewStreamMessage.PaletteEntry> translated = new ArrayList<ViewStreamMessage.PaletteEntry>(entries.size());
+        for (ViewStreamMessage.PaletteEntry entry : entries) {
+            translated.add(new ViewStreamMessage.PaletteEntry(entry.id(), hooks.clientState(player, entry.state(), version)));
+        }
+        return translated;
+    }
+
     private void openLane(Open<B> open) {
         laneSlots.clear();
         laneScene.clear();
@@ -1328,7 +1351,7 @@ public final class ViewStreamSession<O, B> {
         List<ViewStreamMessage.PaletteEntry> entries = new ArrayList<ViewStreamMessage.PaletteEntry>();
         int geometryRevision = slot.geometryRevision;
         if (geometry != null) {
-            entries.addAll(cursor.pending(geometryPaletteIds(geometry)));
+            entries.addAll(pendingPalette(geometryPaletteIds(geometry)));
             geometryRevision++;
             group.add(new ViewStreamMessage.Portal(slot.key, geometryRevision, geometry));
             group.addAll(snapshot.metadata().messages(geometryRevision));
@@ -1345,7 +1368,7 @@ public final class ViewStreamSession<O, B> {
                 group.add(new ViewStreamMessage.PlateHandle(slot.key, plateRevision, handle));
             } else {
                 encoded = registry.encoderFor(target.light()).encode(target.plate(), target.light(), true);
-                entries.addAll(cursor.pending(encoded.referencedIds()));
+                entries.addAll(pendingPalette(encoded.referencedIds()));
                 EncodedPlate previous = slot.sentEncoded;
                 if (previous != null && slot.sentPlate.key().equals(target.plate().key()) && previous.sections().equals(encoded.sections())
                     && previous.cells().equals(encoded.cells())) {
@@ -1553,7 +1576,7 @@ public final class ViewStreamSession<O, B> {
                     group.add(new ViewStreamMessage.MeshReuse(section.portalKey(), section.generation(), section.sectionX(), section.sectionY(),
                         section.sectionZ(), section.revision(), reuseHash));
                 } else {
-                    List<ViewStreamMessage.PaletteEntry> entries = cursor.pending(encoded.referencedIds());
+                    List<ViewStreamMessage.PaletteEntry> entries = pendingPalette(encoded.referencedIds());
                     if (!entries.isEmpty()) {
                         group.add(new ViewStreamMessage.Palette(entries));
                     }

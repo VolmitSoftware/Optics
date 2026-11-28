@@ -23,6 +23,10 @@ public interface ViewStreamExtension<X> {
 
     long capabilities();
 
+    default long versionBound() {
+        return ViewStreamCapability.NONE;
+    }
+
     default long requires(long capability) {
         return ViewStreamCapability.NONE;
     }

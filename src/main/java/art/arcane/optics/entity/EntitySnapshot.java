@@ -57,6 +57,14 @@ public record EntitySnapshot(
         | FIELD_METADATA | FIELD_TYPE | FIELD_PASSENGER | FIELD_ON_GROUND | FIELD_HEIGHT | FIELD_PROFILE | FIELD_LOOK_VEC
         | FIELD_LEASH | FIELD_MAP_DATA;
 
+    public EntitySnapshot withoutHostData() {
+        byte[] header = metadata != null && metadata.length > EntityVisualMetadata.HEADER_BYTES
+            ? Arrays.copyOf(metadata, EntityVisualMetadata.HEADER_BYTES) : metadata;
+        return new EntitySnapshot(mode, sequence, presentMask, id, typeKey, x, y, z, height, lookX, lookY, lookZ, yaw, pitch,
+            velocityX, velocityY, velocityZ, onGround, playerName, textureValue, textureSignature, passengerOf, leashHolder,
+            header, EMPTY, EMPTY);
+    }
+
     public static final double POSITION_QUANTUM = 1.0D / 4096.0D;
     public static final double UNIT_SCALE = 32767.0D;
     public static final double VELOCITY_SCALE = 1024.0D;

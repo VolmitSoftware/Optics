@@ -29,19 +29,17 @@ final class ViewStreamSessionHandshakeTest {
     }
 
     @Test
-    void aMismatchedDataVersionIsDeclinedAndStaysVanilla() throws ViewStreamProtocolException {
+    void aMismatchedDataVersionIsAcceptedWithoutVersionBoundCapabilities() throws ViewStreamProtocolException {
         SessionHarness harness = new SessionHarness(SessionHarness.options(true, 8));
         harness.session.brand("fabric");
         assertTrue(harness.session.offer(ViewStreamPhase.CONFIGURATION));
         harness.client.receive(harness.frames);
-        assertEquals(ViewStreamInbound.HELLO_DECLINED, harness.c2s(harness.client.hello(SessionHarness.DATA_VERSION + 1,
+        assertEquals(ViewStreamInbound.HELLO_ACCEPTED, harness.c2s(harness.client.hello(SessionHarness.DATA_VERSION + 1,
             SessionHarness.CLIENT_CAPS, "fabric", 0L)));
-        harness.client.receive(harness.frames);
-        ViewStreamMessage.Decline decline = (ViewStreamMessage.Decline) harness.last(ViewStreamMessageType.DECLINE);
-        assertEquals(ViewStreamMessage.DeclineReason.DATA_VERSION_MISMATCH, decline.reason());
-        assertEquals(ViewStreamSessionState.VANILLA, harness.session.state());
-        assertEquals(ViewStreamInbound.IGNORED, harness.c2s(harness.client.hello(SessionHarness.DATA_VERSION, SessionHarness.CLIENT_CAPS,
-            "fabric", 0L)));
+        assertEquals(ViewStreamSessionState.CLIENT_VIEW, harness.session.state());
+        assertTrue(harness.session.crossVersion());
+        assertEquals(SessionHarness.DATA_VERSION + 1, harness.session.clientDataVersion());
+        assertEquals(ViewStreamCapability.NONE, harness.session.caps() & harness.registry.codec().versionBound());
     }
 
     @Test

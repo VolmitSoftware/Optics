@@ -27,16 +27,24 @@ public final class ViewStreamCodec {
     private final ViewStreamExtension<?>[] owners;
     private final long[] prerequisites;
     private final long capabilities;
+    private final long versionBound;
 
     public ViewStreamCodec(List<ViewStreamExtension<?>> extensions) {
         this.owners = new ViewStreamExtension<?>[ViewStreamLimits.MAX_MESSAGE_ID + 1];
         this.prerequisites = new long[ViewStreamCapability.EXTENSION_BITS];
         long offered = ViewStreamCapability.NONE;
+        long bound = ViewStreamCapability.MESH_REUSE.mask();
         for (ViewStreamExtension<?> extension : extensions) {
             register(extension);
             offered = claimCapabilities(extension, offered);
+            bound |= extension.versionBound() & extension.capabilities();
         }
         this.capabilities = offered;
+        this.versionBound = bound;
+    }
+
+    public long versionBound() {
+        return versionBound;
     }
 
     public long capabilities() {

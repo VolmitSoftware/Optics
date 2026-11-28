@@ -115,6 +115,9 @@ public final class ViewStreamHandshake {
         if (!zeroCopy) {
             caps &= ~ViewStreamCapability.ZERO_COPY.mask();
         }
+        if (hello.mcDataVersion() != policy.mcDataVersion()) {
+            caps &= ~codec.versionBound();
+        }
         caps = codec.settle(caps);
         int maxFrameBytes = ViewStreamLimits.clampMaxFrameBytes(Math.min(policy.maxFrameBytes(), hello.maxFrameBytes()));
         accepted = new ViewStreamMessage.Accept(sessionIds.getAsInt(), caps, policy.tickRate(), maxFrameBytes, salts.getAsLong(),
@@ -126,9 +129,6 @@ public final class ViewStreamHandshake {
     private ViewStreamMessage.DeclineReason declineReason(ViewStreamMessage.Hello hello, boolean capacityAvailable) {
         if (hello.wire() != ViewStreamLimits.WIRE_VERSION) {
             return ViewStreamMessage.DeclineReason.WIRE_MISMATCH;
-        }
-        if (hello.mcDataVersion() != policy.mcDataVersion()) {
-            return ViewStreamMessage.DeclineReason.DATA_VERSION_MISMATCH;
         }
         if (!policy.enabled()) {
             return ViewStreamMessage.DeclineReason.DISABLED;

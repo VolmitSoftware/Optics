@@ -91,7 +91,11 @@ final class ViewStreamHandshakeTest {
         ViewStreamHandshake data = handshake(true, 0L);
         data.offer(0L);
         ViewStreamMessage.Hello badData = new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION, DATA_VERSION + 1, ViewStreamCapability.ALL, 1, 1, 0L, "fabric");
-        assertEquals(ViewStreamMessage.DeclineReason.DATA_VERSION_MISMATCH, ((ViewStreamMessage.Decline) data.onHello(badData, 1L, true).reply()).reason());
+        ViewStreamHandshake.Result crossVersion = data.onHello(badData, 1L, true);
+        assertTrue(crossVersion.accepted());
+        long crossVersionCaps = ((ViewStreamMessage.Accept) crossVersion.reply()).caps();
+        assertTrue(ViewStreamCapability.PLATES.in(crossVersionCaps));
+        assertEquals(ViewStreamCapability.NONE, crossVersionCaps & ViewStreamFixtures.CODEC.versionBound());
 
         ViewStreamHandshake disabled = handshake(false, 0L);
         ViewStreamMessage.Offer disabledOffer = disabled.offer(0L);
