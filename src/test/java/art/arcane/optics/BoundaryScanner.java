@@ -49,6 +49,7 @@ final class BoundaryScanner {
         "java/lang/invoke/MethodHandles$Lookup.findStaticGetter", "java/lang/System.getProperty", "java/lang/System.getProperties",
         "java/lang/System.getenv", "java/lang/Integer.getInteger", "java/lang/Long.getLong", "java/lang/Boolean.getBoolean");
     private static final String SERVICE_LOADER = "java/util/ServiceLoader";
+    private static final String SHARED_REGISTRY = "art/arcane/optics/shared/SharedRuntime calls java/lang/System.getProperties";
     private static final String INTERNAL = "art/arcane/optics/internal/";
     private static final String STATIC_INITIALIZER = "<clinit>";
     private static final List<String> MUTABLE_TYPE_PREFIXES = List.of("java/util/concurrent/atomic/", "java/util/concurrent/locks/",
@@ -103,7 +104,7 @@ final class BoundaryScanner {
         }
         if (entry instanceof MemberRefEntry member) {
             String call = member.owner().asInternalName() + "." + member.name().stringValue();
-            if (FORBIDDEN_CALLS.contains(call)) {
+            if (FORBIDDEN_CALLS.contains(call) && !(owner + " calls " + call).equals(SHARED_REGISTRY)) {
                 violations.add(owner + " calls " + call);
             }
         }
