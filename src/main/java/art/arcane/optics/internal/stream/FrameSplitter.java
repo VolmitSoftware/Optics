@@ -55,6 +55,14 @@ public final class FrameSplitter {
         return frames;
     }
 
+    public byte[] frame(ViewStreamMessage message, byte[] body, IntSupplier sequence) throws ViewStreamProtocolException {
+        int bodyBudget = maxFrameBytes - ViewStreamLimits.S2C_HEADER_BYTES;
+        if (body.length > bodyBudget) {
+            throw new ViewStreamProtocolException(codec.name(message) + " body of " + body.length + " bytes cannot be split to fit " + bodyBudget);
+        }
+        return codec.encodeS2C(message, body, sequence.getAsInt(), 0, deflate);
+    }
+
     public List<ViewStreamMessage> pieces(ViewStreamMessage message, int bodyBudget) throws ViewStreamProtocolException {
         return switch (message) {
             case ViewStreamMessage.PlateBricks bricks -> splitBricks(bricks, bodyBudget);

@@ -3,6 +3,7 @@ package art.arcane.optics.stream;
 import java.util.List;
 import java.util.UUID;
 
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.optics.math.BlockBox;
@@ -56,12 +57,33 @@ public interface ViewStreamEndpoints<O, B> {
         return null;
     }
 
+    /** Where the endpoint's sections can hold content, in the coordinates of its section clips. */
+    default MeshPlan.Extent meshExtent(O observer, UUID portal) {
+        return MeshPlan.Extent.NONE;
+    }
+
+    default MeshPlan.Extent nestedMeshExtent(O observer, UUID parent, UUID child) {
+        return MeshPlan.Extent.NONE;
+    }
+
     default boolean meshSectionQueued(O observer, UUID portal, BlockBox clip) {
         return false;
     }
 
     default boolean nestedMeshSectionQueued(O observer, UUID parent, UUID child, BlockBox clip) {
         return meshSectionQueued(observer, child, clip);
+    }
+
+    /**
+     * The box, in the same coordinates as the mesh section clips, whose content is real; the planned volume outside it
+     * holds only filler. Null when everything planned is real.
+     */
+    default BlockBox contentBounds(O observer, UUID portal) {
+        return null;
+    }
+
+    default BlockBox nestedContentBounds(O observer, UUID parent, UUID child) {
+        return null;
     }
 
     default SectionBiomes meshBiomes(O observer, UUID portal, ViewPlate<B> plate) {

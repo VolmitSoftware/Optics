@@ -79,11 +79,16 @@ final class ViewStreamFixtures {
         out.add(new Vector("mesh_cached", new ViewStreamMessage.MeshCached(7, 12, 1, true,
             List.of(new ViewStreamMessage.MeshClaim(-32, 4, -10, 0x1122334455667788L))), ViewStreamCapability.NONE, 0, 0));
         out.add(new Vector("mesh_reuse", new ViewStreamMessage.MeshReuse(7, 12, -32, 4, -10, 2, 0x1122334455667788L), ViewStreamCapability.ALL, 16, 0));
+        out.add(new Vector("mesh_empty", new ViewStreamMessage.MeshEmpty(7, 12, List.of(
+            new ViewStreamMessage.EmptySection(-32, 4, -10, 3, 0, 15),
+            new ViewStreamMessage.EmptySection(-31, 5, -10, 300, 7, 9),
+            new ViewStreamMessage.EmptySection(-33, -4, 2, 1, 15, 0))), ViewStreamCapability.ALL, 16, 0));
         out.add(new Vector("environment", new ViewStreamMessage.Environment(7, environment()), ViewStreamCapability.ALL, 17, 0));
         out.add(new Vector("portal_affine", new ViewStreamMessage.PortalAffine(7, 123L,
             Affine.of(1.0D, 0.25D, 0.0D, 96.0D, 0.0D, 2.0D, 0.0D, 64.0D, 0.0D, 0.0D, 1.0D, 0.0D),
             Affine.of(-1.0D, 0.0D, 0.0D, 192.0D, 0.0D, 1.0D, 0.0D, 0.0D, 0.0D, 0.0D, 0.5D, 0.0D),
             ShapeDescriptor.FULL), ViewStreamCapability.ALL, 18, 0));
+        out.add(new Vector("content_reach", new ViewStreamMessage.ContentReach(7, 12, 96), ViewStreamCapability.ALL, 19, 0));
         return out;
     }
 

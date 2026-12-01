@@ -4,6 +4,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.List;
 import java.util.Objects;
@@ -527,6 +529,9 @@ public final class ViewStreamSession<O, B> {
         ViewStreamOptions options = registry.options();
         int grace = phase == ViewStreamPhase.PLAY ? PLAY_PHASE_GRACE_MILLIS : options.helloGraceMillis();
         long serverCaps = (options.serverCaps(phase) | registry.codec().capabilities()) & platform.platformCaps() & ~options.withheldCaps();
+        if (!platform.transport().linkUncompressed(player)) {
+            serverCaps &= ~ViewStreamCapability.LINK_UNCOMPRESSED.mask();
+        }
         return new ViewStreamHandshake.Policy(registry.enabled(), platform.mcDataVersion(), serverCaps, options.maxFrameBytes(), grace,
             ViewStreamLimits.DEFAULT_TICK_RATE, options.ackWindowFrames(), options.zeroCopy());
     }
@@ -1551,9 +1556,13 @@ public final class ViewStreamSession<O, B> {
             if (control == null) {
                 break;
             }
+            if (control instanceof ViewStreamMessage.ContentReach && !ViewStreamCapability.CONTENT_REACH.in(caps)) {
+                continue;
+            }
             emitQuietly(List.of(control));
         }
         MeshStream.Ready<B> ready;
+        LinkedHashMap<EmptyBatch<B>, List<ViewStreamMessage.EmptySection>> empties = new LinkedHashMap<>();
         while ((ready = mesh.poll(platform.nanoClock().getAsLong())) != null) {
             if (!mesh.current(ready)) {
                 continue;
@@ -1567,31 +1576,40 @@ public final class ViewStreamSession<O, B> {
                     continue;
                 }
                 MeshPlan.Coordinate coordinate = ready.coordinate();
+                ViewStreamMessage.EmptySection empty = ViewStreamCapability.MESH_EMPTY.in(caps)
+                    ? ViewStreamMessage.EmptySection.from(coordinate.x(), coordinate.y(), coordinate.z(), ready.revision(), encoded.brick(0))
+                    : null;
+                if (empty != null) {
+                    if (mesh.delivered(ready)) {
+                        empties.computeIfAbsent(new EmptyBatch<B>(ready.slot(), ready.generation()), ignored -> new ArrayList<>()).add(empty);
+                    }
+                    continue;
+                }
                 ViewStreamMessage.MeshSection section = new ViewStreamMessage.MeshSection(ready.slot().key, ready.generation(),
                     coordinate.x(), coordinate.y(), coordinate.z(), ready.revision(), encoded.backingState(), encoded.brick(0), ready.biomes());
-                List<ViewStreamMessage> group = new ArrayList<ViewStreamMessage>(2);
                 long reuseHash = ViewStreamCapability.MESH_REUSE.in(caps)
                     ? MeshHash.resolved(section, registry.hashSalt(), registry.palette()::state) : 0L;
                 if (ViewStreamCapability.MESH_REUSE.in(caps) && mesh.reuse(ready, reuseHash)) {
-                    group.add(new ViewStreamMessage.MeshReuse(section.portalKey(), section.generation(), section.sectionX(), section.sectionY(),
-                        section.sectionZ(), section.revision(), reuseHash));
-                } else {
-                    List<ViewStreamMessage.PaletteEntry> entries = pendingPalette(encoded.referencedIds());
-                    if (!entries.isEmpty()) {
-                        group.add(new ViewStreamMessage.Palette(entries));
+                    if (mesh.current(ready)) {
+                        emit(List.of(new ViewStreamMessage.MeshReuse(section.portalKey(), section.generation(), section.sectionX(),
+                            section.sectionY(), section.sectionZ(), section.revision(), reuseHash)), false);
                     }
-                    group.add(section);
+                    continue;
                 }
-                int bytes = 0;
-                for (ViewStreamMessage message : group) {
-                    bytes += registry.codec().encodeBody(message).length + ViewStreamLimits.S2C_HEADER_BYTES;
-                }
+                List<ViewStreamMessage.PaletteEntry> entries = pendingPalette(encoded.referencedIds());
+                ViewStreamMessage.Palette palette = entries.isEmpty() ? null : new ViewStreamMessage.Palette(entries);
+                byte[] body = registry.codec().encodeBody(section);
+                int bytes = body.length + ViewStreamLimits.S2C_HEADER_BYTES
+                    + (palette == null ? 0 : registry.codec().encodeBody(palette).length + ViewStreamLimits.S2C_HEADER_BYTES);
                 if (bytes > MeshStream.SECTION_RESERVATION_BYTES) {
                     throw new ViewStreamProtocolException("mesh section plus palette needs " + bytes + " bytes; reservation is "
                         + MeshStream.SECTION_RESERVATION_BYTES);
                 }
                 if (mesh.current(ready)) {
-                    emit(group, false);
+                    if (palette != null) {
+                        emit(List.of(palette), false);
+                    }
+                    emitFrame(section, body);
                 }
             } catch (ViewStreamProtocolException | IllegalArgumentException | IllegalStateException failure) {
                 if (!mesh.current(ready)) {
@@ -1605,6 +1623,22 @@ public final class ViewStreamSession<O, B> {
                     + ", generation " + ready.generation() + ", section " + ready.coordinate() + ", frame limit " + splitter.maxFrameBytes(), failure);
             }
         }
+        for (Map.Entry<EmptyBatch<B>, List<ViewStreamMessage.EmptySection>> batch : empties.entrySet()) {
+            ViewStreamSlot<B> slot = batch.getKey().slot();
+            List<ViewStreamMessage.EmptySection> sections = batch.getValue();
+            for (int from = 0; slot.laneAttached && !slot.failed && from < sections.size(); from += ViewStreamMessage.MeshEmpty.MAX_SECTIONS) {
+                emitQuietly(List.of(new ViewStreamMessage.MeshEmpty(slot.key, batch.getKey().generation(),
+                    sections.subList(from, Math.min(sections.size(), from + ViewStreamMessage.MeshEmpty.MAX_SECTIONS)))));
+            }
+        }
+    }
+
+    private void emitFrame(ViewStreamMessage message, byte[] body) throws ViewStreamProtocolException {
+        byte[] frame = splitter.frame(message, body, laneSequence);
+        platform.transport().send(player, frame);
+        framesSent.incrementAndGet();
+        bytesSent.addAndGet(frame.length);
+        laneSent = true;
     }
 
     private void emitQuietly(List<ViewStreamMessage> group) {
@@ -1707,6 +1741,9 @@ public final class ViewStreamSession<O, B> {
     }
 
     private record Burst<B>(ViewStreamMessage.Extension message) implements Command<B> {
+    }
+
+    private record EmptyBatch<B>(ViewStreamSlot<B> slot, int generation) {
     }
 
     private record Reset<B>(ViewStreamMessage.ResetReason reason, boolean terminal) implements Command<B> {

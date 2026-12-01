@@ -221,6 +221,67 @@ public sealed interface ViewStreamMessage {
     record MeshCoordinate(int x, int y, int z) {
     }
 
+    /**
+     * Sections of one mesh generation that hold only air under uniform light. Receivers store each as the section
+     * {@link EmptySection#section} describes and do not acknowledge them.
+     */
+    record MeshEmpty(int portalKey, int generation, List<EmptySection> sections) implements Projection {
+        public static final int MAX_SECTIONS = 1024;
+
+        public MeshEmpty {
+            sections = List.copyOf(sections);
+            if (generation <= 0 || sections.isEmpty() || sections.size() > MAX_SECTIONS) {
+                throw new IllegalArgumentException("Invalid empty mesh sections");
+            }
+        }
+
+        @Override
+        public ViewStreamMessageType type() {
+            return ViewStreamMessageType.MESH_EMPTY;
+        }
+    }
+
+    record EmptySection(int x, int y, int z, int revision, int blockLight, int skyLight) {
+        public EmptySection {
+            if (revision <= 0 || blockLight < 0 || blockLight > 15 || skyLight < 0 || skyLight > 15) {
+                throw new IllegalArgumentException("Invalid empty mesh section");
+            }
+        }
+
+        /** Describes a section brick as an empty section, or returns null when it holds blocks, block entities or uneven light. */
+        public static EmptySection from(int x, int y, int z, int revision, Brick brick) {
+            if (!brick.isEmpty() || brick.hasBlockEntities() || !brick.hasLight()) {
+                return null;
+            }
+            int block = BrickCodec.uniformNibble(brick.blockLight());
+            int sky = BrickCodec.uniformNibble(brick.skyLight());
+            return block < 0 || sky < 0 ? null : new EmptySection(x, y, z, revision, block, sky);
+        }
+
+        public MeshSection section(int portalKey, int generation) {
+            byte[] block = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
+            byte[] sky = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
+            Arrays.fill(block, (byte) (blockLight * 0x11));
+            Arrays.fill(sky, (byte) (skyLight * 0x11));
+            return new MeshSection(portalKey, generation, x, y, z, revision, ViewStreamLimits.PALETTE_AIR,
+                Brick.empty(0).withLight(block, sky), SectionBiomes.NONE);
+        }
+    }
+
+    /** How far past the aperture one mesh generation holds real content; past it the planned volume is filler. */
+    record ContentReach(int portalKey, int generation, int blocks) implements Projection {
+        public ContentReach {
+            if (generation <= 0 || blocks < 0 || blocks > ApertureDescriptor.MAX_DEPTH_BLOCKS) {
+                throw new IllegalArgumentException("content reach " + blocks + " for generation " + generation);
+            }
+        }
+
+        @Override
+        public ViewStreamMessageType type() {
+            return ViewStreamMessageType.CONTENT_REACH;
+        }
+    }
+
     record PlateBegin(int portalKey, int plateRevision, PlateSectionBox sections, BlockBox cells, int backingState, int brickCount,
                       long[] brickHashes) implements Projection {
         public PlateBegin {

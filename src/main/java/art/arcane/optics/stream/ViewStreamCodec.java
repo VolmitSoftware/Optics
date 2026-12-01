@@ -112,16 +112,29 @@ public final class ViewStreamCodec {
     }
 
     public byte[] encodeS2C(ViewStreamMessage message, int seq, int flags, boolean deflate) throws ViewStreamProtocolException {
+        requireClientbound(message, flags);
+        ViewStreamWriter body = new ViewStreamWriter(256);
+        writeBody(body, message);
+        return frame(message, body.rawBuffer(), body.size(), seq, flags, deflate);
+    }
+
+    /** Frames a body already produced by {@link #encodeBody} for the same message, so callers that measured it do not encode it again. */
+    public byte[] encodeS2C(ViewStreamMessage message, byte[] body, int seq, int flags, boolean deflate) throws ViewStreamProtocolException {
+        requireClientbound(message, flags);
+        return frame(message, body, body.length, seq, flags, deflate);
+    }
+
+    private void requireClientbound(ViewStreamMessage message, int flags) throws ViewStreamProtocolException {
         if (!clientbound(message)) {
             throw new ViewStreamProtocolException(name(message) + " is not clientbound");
         }
         if ((flags & ~(ViewStreamLimits.FLAG_LAST | ViewStreamLimits.FLAG_RESERVED)) != 0) {
             throw new ViewStreamProtocolException("caller flags " + flags + " are not allowed");
         }
-        ViewStreamWriter body = new ViewStreamWriter(256);
-        writeBody(body, message);
-        byte[] raw = body.rawBuffer();
-        int rawLength = body.size();
+    }
+
+    private byte[] frame(ViewStreamMessage message, byte[] raw, int rawLength, int seq, int flags, boolean deflate)
+        throws ViewStreamProtocolException {
         int outFlags = flags;
         byte[] payloadBody = null;
         if (deflate && rawLength >= ViewStreamLimits.DEFLATE_THRESHOLD_BYTES) {
@@ -706,6 +719,12 @@ public final class ViewStreamCodec {
                 out.i32(m.revision());
                 out.i64(m.hash());
             }
+            case ViewStreamMessage.MeshEmpty m -> writeMeshEmpty(out, m);
+            case ViewStreamMessage.ContentReach m -> {
+                out.varint(m.portalKey());
+                out.i32(m.generation());
+                out.varint(m.blocks());
+            }
             case ViewStreamMessage.MeshLocal m -> {
                 out.varint(m.portalKey());
                 out.i32(m.generation());
@@ -938,6 +957,16 @@ public final class ViewStreamCodec {
                 }
                 yield new ViewStreamMessage.MeshReuse(portalKey, generation, x, y, z, revision, hash);
             }
+            case MESH_EMPTY -> readMeshEmpty(in);
+            case CONTENT_REACH -> {
+                int portalKey = in.varint();
+                int generation = in.i32();
+                int blocks = in.varint(ApertureDescriptor.MAX_DEPTH_BLOCKS);
+                if (generation <= 0 || blocks < 0) {
+                    throw new ViewStreamProtocolException("Invalid content reach");
+                }
+                yield new ViewStreamMessage.ContentReach(portalKey, generation, blocks);
+            }
             case MESH_LOCAL -> {
                 int portalKey = in.varint();
                 int generation = in.i32();
@@ -1076,6 +1105,71 @@ public final class ViewStreamCodec {
             case VIEW_STATS -> new ViewStreamMessage.ViewStats(in.i32(), in.u16(), in.i32(), in.u16(), in.u16(), in.u16(), in.u16());
             case PLATE_REFUSED -> new ViewStreamMessage.PlateRefused(in.varint(), in.i32());
         };
+    }
+
+    private static void writeMeshEmpty(ViewStreamWriter out, ViewStreamMessage.MeshEmpty message) throws ViewStreamProtocolException {
+        int baseX = Integer.MAX_VALUE;
+        int baseY = Integer.MAX_VALUE;
+        int baseZ = Integer.MAX_VALUE;
+        for (ViewStreamMessage.EmptySection section : message.sections()) {
+            baseX = Math.min(baseX, section.x());
+            baseY = Math.min(baseY, section.y());
+            baseZ = Math.min(baseZ, section.z());
+        }
+        out.varint(message.portalKey());
+        out.i32(message.generation());
+        out.i32(baseX);
+        out.i32(baseY);
+        out.i32(baseZ);
+        out.varint(message.sections().size());
+        for (ViewStreamMessage.EmptySection section : message.sections()) {
+            out.varint(offset(section.x(), baseX));
+            out.varint(offset(section.y(), baseY));
+            out.varint(offset(section.z(), baseZ));
+            out.varint(section.revision());
+            out.u8(section.blockLight() | section.skyLight() << 4);
+        }
+    }
+
+    private static int offset(int value, int base) throws ViewStreamProtocolException {
+        long offset = (long) value - base;
+        if (offset > Integer.MAX_VALUE) {
+            throw new ViewStreamProtocolException("empty mesh sections span more than " + Integer.MAX_VALUE + " sections");
+        }
+        return (int) offset;
+    }
+
+    private static ViewStreamMessage.MeshEmpty readMeshEmpty(ViewStreamReader in) throws ViewStreamProtocolException {
+        int portalKey = in.varint();
+        int generation = in.i32();
+        int baseX = in.i32();
+        int baseY = in.i32();
+        int baseZ = in.i32();
+        int count = in.checkedCount(in.varint(), ViewStreamMessage.MeshEmpty.MAX_SECTIONS, 5);
+        if (generation <= 0 || count == 0) {
+            throw new ViewStreamProtocolException("Invalid empty mesh sections");
+        }
+        List<ViewStreamMessage.EmptySection> sections = new ArrayList<>(count);
+        for (int index = 0; index < count; index++) {
+            int x = coordinate(baseX, in.varint());
+            int y = coordinate(baseY, in.varint());
+            int z = coordinate(baseZ, in.varint());
+            int revision = in.varint();
+            int light = in.u8();
+            if (revision == 0) {
+                throw new ViewStreamProtocolException("Invalid empty mesh section revision");
+            }
+            sections.add(new ViewStreamMessage.EmptySection(x, y, z, revision, light & 0x0F, light >>> 4));
+        }
+        return new ViewStreamMessage.MeshEmpty(portalKey, generation, sections);
+    }
+
+    private static int coordinate(int base, int offset) throws ViewStreamProtocolException {
+        long value = (long) base + offset;
+        if (value > Integer.MAX_VALUE) {
+            throw new ViewStreamProtocolException("empty mesh section coordinate overflows");
+        }
+        return (int) value;
     }
 
     private static void writeBiomeVisual(ViewStreamWriter out, BiomeVisual visual) {

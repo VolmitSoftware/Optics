@@ -29,7 +29,9 @@ public enum ViewStreamMessageType {
     MESH_LOCAL(38, Direction.C2S),
     MESH_CACHED(39, Direction.C2S),
     MESH_REUSE(40, Direction.S2C),
-    PORTAL_AFFINE(21, Direction.S2C);
+    PORTAL_AFFINE(21, Direction.S2C),
+    MESH_EMPTY(22, Direction.S2C),
+    CONTENT_REACH(23, Direction.S2C);
 
     private static final ViewStreamMessageType[] BY_ID = index();
 

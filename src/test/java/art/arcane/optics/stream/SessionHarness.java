@@ -35,6 +35,8 @@ final class SessionHarness {
     long c2sSpacingNanos = C2S_SPACING_NANOS;
     int c2sCount;
     int flushes;
+    int deflatedFrames;
+    boolean linkUncompressed = true;
     long serverTick;
 
     SessionHarness(ViewStreamOptions options) {
@@ -51,11 +53,19 @@ final class SessionHarness {
             public void send(String player, byte[] payload) {
                 events.add("send " + registry.codec().name(payload[0] & 0xFF));
                 frames.add(payload);
+                if ((payload[5] & ViewStreamLimits.FLAG_DEFLATED) != 0) {
+                    deflatedFrames++;
+                }
             }
 
             @Override
             public void flush(String player) {
                 flushes++;
+            }
+
+            @Override
+            public boolean linkUncompressed(String player) {
+                return linkUncompressed;
             }
         };
         ViewStreamPlatform<String, String> platform = new ViewStreamPlatform<String, String>(transport, access,

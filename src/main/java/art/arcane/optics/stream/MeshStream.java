@@ -55,17 +55,29 @@ final class MeshStream<B> {
         }
         State<B> state = states.get(slot.key);
         ApertureDescriptor geometry = slot.geometry();
-        if (state == null || !state.geometry.sameSurface(geometry)) {
+        MeshPlan.Extent extent = slot.nestedChild() ? portals.nestedMeshExtent(player, slot.portalId, slot.childId)
+            : portals.meshExtent(player, slot.portalId);
+        if (state != null && extent.equals(MeshPlan.Extent.NONE)) {
+            extent = state.extent;
+        }
+        if (state == null || !state.geometry.sameSurface(geometry) || !state.extent.equals(extent)) {
             remove(slot.key);
-            state = new State<B>(slot, ++generation, geometry);
+            state = new State<B>(slot, ++generation, geometry, extent);
             states.put(slot.key, state);
             schedule.add(slot.key);
             if (captureTurns.size() < SCOPES_PER_TICK) {
                 captureTurns.add(slot.key);
             }
-            control.add(new ViewStreamMessage.MeshBegin(slot.key, state.generation, MeshPlan.bounds(geometry), MeshPlan.capacity(geometry)));
+            control.add(new ViewStreamMessage.MeshBegin(slot.key, state.generation, state.bounds, state.capacity));
         }
-        if (state.eye == null || tick - state.plannedTick >= 8 && state.eye.distance(eye) > 0.5) {
+        int reach = MeshPlan.reach(state.geometry, slot.nestedChild()
+            ? portals.nestedContentBounds(player, slot.portalId, slot.childId) : portals.contentBounds(player, slot.portalId));
+        boolean reached = reach != state.reach;
+        if (reached) {
+            state.reach = reach;
+            control.add(new ViewStreamMessage.ContentReach(slot.key, state.generation, reach));
+        }
+        if (reached || state.eye == null || tick - state.plannedTick >= 8 && state.eye.distance(eye) > 0.5) {
             replan(state, eye, tick);
         }
         state.localAllowed = geometry.mirror() && portals.localMeshWorld(player, slot.contextId);
@@ -244,16 +256,27 @@ final class MeshStream<B> {
         return false;
     }
 
+    synchronized boolean delivered(Ready<B> next) {
+        if (!current(next)) {
+            return false;
+        }
+        State<B> state = states.get(next.slot.key);
+        Entry<B> entry = state.entries.get(next.coordinate);
+        entry.awaiting = false;
+        state.awaiting.remove(entry);
+        inFlight--;
+        return true;
+    }
+
     synchronized boolean local(ViewStreamMessage.MeshLocal message) {
         State<B> state = states.get(message.portalKey());
         if (state == null || state.generation != message.generation() || !state.localAllowed
             || message.sequence() <= state.localSequence) {
             return false;
         }
-        BlockBox bounds = MeshPlan.bounds(state.geometry);
         for (ViewStreamMessage.MeshCoordinate section : message.sections()) {
             MeshPlan.Section target = new MeshPlan.Section(section.x(), section.y(), section.z(), 0);
-            if (!inside(bounds, target)) {
+            if (!inside(state.bounds, target)) {
                 return false;
             }
         }
@@ -264,7 +287,7 @@ final class MeshStream<B> {
             for (ViewStreamMessage.MeshCoordinate section : message.sections()) {
                 sections.add(new MeshPlan.Coordinate(section.x(), section.y(), section.z()));
             }
-            if (entities.size() > 4096 || sections.size() > MeshPlan.capacity(state.geometry)) {
+            if (entities.size() > 4096 || sections.size() > state.capacity) {
                 return false;
             }
         }
@@ -339,16 +362,15 @@ final class MeshStream<B> {
         if (state == null || state.generation != message.generation() || message.sequence() <= state.cacheSequence) {
             return false;
         }
-        BlockBox bounds = MeshPlan.bounds(state.geometry);
         HashSet<MeshPlan.Coordinate> added = new HashSet<>(state.cached.keySet());
         for (ViewStreamMessage.MeshClaim claim : message.claims()) {
             MeshPlan.Section section = new MeshPlan.Section(claim.x(), claim.y(), claim.z(), 0);
-            if (!inside(bounds, section)) {
+            if (!inside(state.bounds, section)) {
                 return false;
             }
             added.add(section.coordinate());
         }
-        if (message.available() && added.size() > MeshPlan.capacity(state.geometry)) {
+        if (message.available() && added.size() > state.capacity) {
             return false;
         }
         state.cacheSequence = message.sequence();
@@ -417,7 +439,8 @@ final class MeshStream<B> {
     private void replan(State<B> state, Vec3d eye, long tick) {
         state.eye = eye;
         state.plannedTick = tick;
-        state.order = MeshPlan.visible(state.geometry, eye);
+        BlockBox planned = MeshPlan.reached(state.geometry, state.bounds, state.reach);
+        state.order = planned.isEmpty() ? List.of() : MeshPlan.visible(state.geometry, planned, eye);
         state.wanted.clear();
         for (MeshPlan.Section section : state.order) {
             state.wanted.add(section.coordinate());
@@ -500,6 +523,7 @@ final class MeshStream<B> {
         return switch (message) {
             case ViewStreamMessage.MeshBegin begin -> begin.portalKey();
             case ViewStreamMessage.MeshDrop drop -> drop.portalKey();
+            case ViewStreamMessage.ContentReach reach -> reach.portalKey();
             default -> -1;
         };
     }
@@ -511,6 +535,9 @@ final class MeshStream<B> {
         private final ViewStreamSlot<B> slot;
         private final int generation;
         private final ApertureDescriptor geometry;
+        private final MeshPlan.Extent extent;
+        private final BlockBox bounds;
+        private final int capacity;
         private final ArrayList<Entry<B>> capturing = new ArrayList<Entry<B>>(MAX_PENDING_CAPTURES);
         private final HashMap<MeshPlan.Coordinate, Entry<B>> entries = new HashMap<MeshPlan.Coordinate, Entry<B>>();
         private final ArrayList<Entry<B>> residents = new ArrayList<Entry<B>>();
@@ -534,12 +561,17 @@ final class MeshStream<B> {
         private int captureCursor;
         private int captureSequence;
         private int revision;
+        private int reach;
         private boolean begun;
 
-        private State(ViewStreamSlot<B> slot, int generation, ApertureDescriptor geometry) {
+        private State(ViewStreamSlot<B> slot, int generation, ApertureDescriptor geometry, MeshPlan.Extent extent) {
             this.slot = slot;
             this.generation = generation;
             this.geometry = geometry;
+            this.extent = extent;
+            this.bounds = MeshPlan.bounds(geometry, extent);
+            this.capacity = MeshPlan.capacity(bounds);
+            this.reach = geometry.depthBlocks();
         }
     }
 

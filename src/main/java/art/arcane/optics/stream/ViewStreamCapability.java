@@ -19,7 +19,9 @@ public enum ViewStreamCapability {
     ENTITY_EVENTS(13),
     LOCAL_MESH(14),
     MESH_REUSE(15),
-    AFFINE_PORTALS(16);
+    AFFINE_PORTALS(16),
+    MESH_EMPTY(17),
+    CONTENT_REACH(18);
 
     public static final long NONE = 0L;
     public static final int FIRST_EXTENSION_BIT = 32;

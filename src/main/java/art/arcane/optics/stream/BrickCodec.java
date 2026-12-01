@@ -339,7 +339,7 @@ public final class BrickCodec {
         }
     }
 
-    private static int uniformNibble(byte[] nibbles) {
+    public static int uniformNibble(byte[] nibbles) {
         byte first = nibbles[0];
         if ((first & 0x0F) != ((first >>> 4) & 0x0F)) {
             return -1;

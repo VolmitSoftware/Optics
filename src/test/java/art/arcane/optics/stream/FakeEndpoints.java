@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiFunction;
 
+import art.arcane.optics.client.MeshPlan;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.optics.math.BlockBox;
@@ -37,12 +38,14 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     boolean meshQueued;
     boolean localWorld;
     final Set<BlockBox> unavailableMesh = new HashSet<BlockBox>();
+    BlockBox contentBounds;
     Vec3d eye = new Vec3d(11, 67, 15);
     final Map<BlockBox, ViewPlate<String>> meshPlates = new HashMap<BlockBox, ViewPlate<String>>();
     int standbyCalls;
     int geometryCalls;
     int nestedCalls;
     BrickLightSource light = BrickLightSource.NONE;
+    MeshPlan.Extent extent = MeshPlan.Extent.NONE;
 
     FakeEndpoints(List<String> events) {
         this.events = events;
@@ -123,8 +126,23 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     }
 
     @Override
+    public MeshPlan.Extent meshExtent(String observer, UUID portal) {
+        return extent;
+    }
+
+    @Override
+    public MeshPlan.Extent nestedMeshExtent(String observer, UUID parent, UUID child) {
+        return extent;
+    }
+
+    @Override
     public boolean meshSectionQueued(String observer, UUID portal, BlockBox clip) {
         return meshQueued;
+    }
+
+    @Override
+    public BlockBox contentBounds(String observer, UUID portal) {
+        return contentBounds;
     }
 
     @Override
