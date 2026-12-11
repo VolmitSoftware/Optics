@@ -18,6 +18,7 @@ import java.util.function.IntSupplier;
 import java.util.function.Predicate;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.plate.ViewPlate;
 import art.arcane.optics.client.MeshPlan;
@@ -714,16 +715,26 @@ public final class ViewStreamSession<O, B> {
         return meshEnabled() || clientMirror(geometry) || !portals.refused(player, portal) ? geometry : null;
     }
 
+    private boolean refreshCoating(ViewStreamSlot<B> slot, UUID portal, ViewStreamEndpoints<O, B> portals) {
+        MirrorCoating next = slot.baseGeometry != null && slot.baseGeometry.mirror() ? portals.coating(player, portal) : MirrorCoating.NONE;
+        if (next.equals(slot.coating)) {
+            return false;
+        }
+        slot.coating = next;
+        return true;
+    }
+
     private void publishGeometry(ViewStreamSlot<B> slot, ApertureDescriptor geometry, ViewStreamEndpoints<O, B> portals) {
         ViewStreamEndpoints.GeometryMetadata metadata = portals.geometryMetadata(player, slot.portalId,
             new ViewStreamEndpoints.GeometryMetadataContext(slot.key, geometry, caps));
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(geometry, metadata);
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(geometry, slot.coating, metadata);
     }
 
     private void own(ViewStreamSlot<B> slot, long stamp, ApertureDescriptor geometry, ViewStreamEndpoints<O, B> portals) {
         slot.effects = false;
         slot.geometryStamp = stamp;
         slot.baseGeometry = geometry;
+        refreshCoating(slot, slot.portalId, portals);
         publishGeometry(slot, geometry, portals);
         slot.needFullEntities = true;
         slot.needFullScene = true;
@@ -819,6 +830,7 @@ public final class ViewStreamSession<O, B> {
         }
         boolean changed = false;
         boolean geometryChanged = false;
+        boolean coatingChanged = false;
         long stamp = portals.geometryRevision(player, slot.portalId);
         int meshDepth = meshEnabled() ? portals.meshDistanceBlocks(player) : 0;
         if (stamp != slot.geometryStamp || meshDepth > 0 && slot.baseGeometry.depthBlocks() != meshDepth) {
@@ -831,6 +843,7 @@ public final class ViewStreamSession<O, B> {
                 slot.baseGeometry = geometry;
                 geometryChanged = true;
             }
+            coatingChanged = refreshCoating(slot, slot.portalId, portals);
         }
         if (!meshEnabled() && !clientMirror(slot.baseGeometry)) {
             ViewPlate<B> plate = portals.plate(player, slot.portalId, slot.observedPlate == null);
@@ -845,13 +858,13 @@ public final class ViewStreamSession<O, B> {
             }
         }
         int nested = refreshNested(slot, portals, options, serverTick);
-        if (geometryChanged || (nested & NESTED_GEOMETRY) != 0) {
+        if (geometryChanged || coatingChanged || (nested & NESTED_GEOMETRY) != 0) {
             ApertureDescriptor composed = compose(slot);
-            if (!composed.equals(slot.geometry())) {
-                publishGeometry(slot, composed, portals);
+            if (coatingChanged || !composed.equals(slot.geometry())) {
+                publishGeometry(slot, composed.equals(slot.geometry()) ? slot.geometry() : composed, portals);
             }
         }
-        changed |= geometryChanged || nested != 0;
+        changed |= geometryChanged || coatingChanged || nested != 0;
         if (!meshEnabled()) {
             changed |= refreshStandby(slot, portals, options);
         } else {
@@ -1021,6 +1034,7 @@ public final class ViewStreamSession<O, B> {
                 }
                 child.geometryStamp = stamp;
                 child.baseGeometry = geometry;
+                refreshCoating(child, childId, portals);
                 publishGeometry(child, geometry.withParent(slot.key), portals);
                 flags |= NESTED_GEOMETRY;
             }
@@ -1074,6 +1088,7 @@ public final class ViewStreamSession<O, B> {
             }
             portals.prepareNested(player, child.contextId, slot.contextId, childId);
             long stamp = portals.nestedGeometryRevision(player, slot.contextId, childId);
+            boolean coatingChanged = false;
             if (child.baseGeometry == null || child.geometryStamp != stamp
                 || child.baseGeometry.depthBlocks() != portals.meshDistanceBlocks(player)) {
                 ApertureDescriptor geometry = meshGeometry(portals.nestedGeometry(player, slot.contextId, childId, registry.palette()), portals);
@@ -1092,6 +1107,7 @@ public final class ViewStreamSession<O, B> {
                     child.baseGeometry = geometry;
                     flags |= NESTED_GEOMETRY;
                 }
+                coatingChanged = refreshCoating(child, childId, portals);
             }
             int childMirrors = mirrors + (child.baseGeometry.mirror() ? 1 : 0);
             if (childMirrors > ViewStreamLimits.MAX_MIRROR_REFLECTIONS) {
@@ -1116,6 +1132,9 @@ public final class ViewStreamSession<O, B> {
             ApertureDescriptor composed = compose(child).withParent(slot.key);
             if (!composed.equals(child.geometry())) {
                 publishGeometry(child, composed, portals);
+                flags |= NESTED_GEOMETRY;
+            } else if (coatingChanged && !created) {
+                publishGeometry(child, child.geometry(), portals);
                 flags |= NESTED_GEOMETRY;
             }
             flags |= descendants;
@@ -1318,7 +1337,7 @@ public final class ViewStreamSession<O, B> {
         ViewStreamSlot.GeometrySnapshot snapshot = slot.geometrySnapshot;
         ApertureDescriptor geometry = snapshot == null ? null : snapshot.geometry();
         ViewStreamSlot.PlateTarget<B> target = slot.target;
-        boolean geometryDue = !slot.standby && geometry != null && geometry != slot.sentGeometry;
+        boolean geometryDue = !slot.standby && geometry != null && snapshot != slot.sentSnapshot;
         boolean plateDue = target != null && target.plate() != slot.sentPlate && (slot.standby || slot.announced || geometryDue);
         if (!geometryDue && !plateDue) {
             return true;
@@ -1358,7 +1377,7 @@ public final class ViewStreamSession<O, B> {
         if (geometry != null) {
             entries.addAll(pendingPalette(geometryPaletteIds(geometry)));
             geometryRevision++;
-            group.add(new ViewStreamMessage.Portal(slot.key, geometryRevision, geometry));
+            group.add(new ViewStreamMessage.Portal(slot.key, geometryRevision, geometry, snapshot.coating()));
             group.addAll(snapshot.metadata().messages(geometryRevision));
         }
         boolean close = true;
@@ -1408,7 +1427,7 @@ public final class ViewStreamSession<O, B> {
             }
         }
         if (geometry != null) {
-            slot.sentGeometry = geometry;
+            slot.sentSnapshot = snapshot;
             slot.geometryRevision = geometryRevision;
             slot.announced = true;
         }
@@ -1544,7 +1563,7 @@ public final class ViewStreamSession<O, B> {
     private boolean meshAnnounced(int key) {
         for (ViewStreamSlot<B> slot : laneSlots) {
             if (slot.key == key) {
-                return slot.announced && slot.sentGeometry == slot.geometry();
+                return slot.announced && slot.sentGeometry() == slot.geometry();
             }
         }
         return false;

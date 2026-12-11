@@ -11,6 +11,7 @@ public final class FrameSnapshot {
     private final long instances;
     private final long sections;
     private final int[] projectionsByDepth;
+    private final double[] coverageByDepth;
     private final long[] cpuNanos;
     private final long[] gpuNanos;
     private final GpuTiming gpuTiming;
@@ -21,7 +22,7 @@ public final class FrameSnapshot {
     private final long uploadBytes;
 
     FrameSnapshot(long frame, long passes, long draws, long elements, long instances, long sections, int[] projectionsByDepth,
-                  long[] cpuNanos, long[] gpuNanos, GpuTiming gpuTiming, long clockReads, long skyPasses, long featurePasses, long uploads,
+                  double[] coverageByDepth, long[] cpuNanos, long[] gpuNanos, GpuTiming gpuTiming, long clockReads, long skyPasses, long featurePasses, long uploads,
                   long uploadBytes) {
         this.frame = frame;
         this.passes = passes;
@@ -30,6 +31,7 @@ public final class FrameSnapshot {
         this.instances = instances;
         this.sections = sections;
         this.projectionsByDepth = projectionsByDepth.clone();
+        this.coverageByDepth = coverageByDepth.clone();
         this.cpuNanos = cpuNanos.clone();
         this.gpuNanos = gpuNanos.clone();
         this.gpuTiming = gpuTiming;
@@ -97,6 +99,20 @@ public final class FrameSnapshot {
 
     public int projections(int depth) {
         return depth >= 0 && depth < projectionsByDepth.length ? projectionsByDepth[depth] : 0;
+    }
+
+    /** Screen fractions of every projection drawn, summed; overlapping projections each count. */
+    public double coverage() {
+        double total = 0.0D;
+        for (double coverage : coverageByDepth) {
+            total += coverage;
+        }
+        return total;
+    }
+
+    /** Screen fractions of the projections drawn at {@code depth}, summed. */
+    public double coverage(int depth) {
+        return depth >= 0 && depth < coverageByDepth.length ? coverageByDepth[depth] : 0.0D;
     }
 
     /** One past the deepest recursion depth that drew a projection. */

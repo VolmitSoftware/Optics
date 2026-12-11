@@ -19,6 +19,7 @@ public final class FrameCounters {
     private int openCount;
     private long intervalStart;
     private int[] projectionsByDepth = new int[INITIAL_DEPTHS];
+    private double[] coverageByDepth = new double[INITIAL_DEPTHS];
     private int depths;
     private long frame;
     private long passes;
@@ -89,14 +90,21 @@ public final class FrameCounters {
         instances += instanceCount;
     }
 
-    public void projection(int depth) {
+    /** One projection drawn at {@code depth} that covers {@code coverage} of the screen, in [0, 1]. */
+    public void projection(int depth, double coverage) {
         if (depth < 0) {
             throw new IllegalArgumentException("depth " + depth);
         }
+        if (!(coverage >= 0.0D && coverage <= 1.0D)) {
+            throw new IllegalArgumentException("coverage " + coverage);
+        }
         if (depth >= projectionsByDepth.length) {
-            projectionsByDepth = Arrays.copyOf(projectionsByDepth, Math.max(projectionsByDepth.length * 2, depth + 1));
+            int length = Math.max(projectionsByDepth.length * 2, depth + 1);
+            projectionsByDepth = Arrays.copyOf(projectionsByDepth, length);
+            coverageByDepth = Arrays.copyOf(coverageByDepth, length);
         }
         projectionsByDepth[depth]++;
+        coverageByDepth[depth] += coverage;
         depths = Math.max(depths, depth + 1);
     }
 
@@ -123,7 +131,7 @@ public final class FrameCounters {
             openCount = 0;
         }
         FrameSnapshot snapshot = new FrameSnapshot(frame, passes, draws, elements, instances, sections,
-            Arrays.copyOf(projectionsByDepth, depths), cpuNanos, gpuNanos, gpuTiming, clockReads, skyPasses, featurePasses, uploads, uploadBytes);
+            Arrays.copyOf(projectionsByDepth, depths), Arrays.copyOf(coverageByDepth, depths), cpuNanos, gpuNanos, gpuTiming, clockReads, skyPasses, featurePasses, uploads, uploadBytes);
         frame++;
         uploads = 0L;
         uploadBytes = 0L;
@@ -137,6 +145,7 @@ public final class FrameCounters {
         clockReads = 0L;
         depths = 0;
         Arrays.fill(projectionsByDepth, 0);
+        Arrays.fill(coverageByDepth, 0.0D);
         Arrays.fill(cpuNanos, 0L);
         Arrays.fill(gpuNanos, 0L);
         gpuTiming = GpuTiming.UNAVAILABLE;

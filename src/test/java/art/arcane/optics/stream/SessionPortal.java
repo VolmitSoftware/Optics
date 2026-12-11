@@ -1,5 +1,6 @@
 package art.arcane.optics.stream;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.shape.ShapeDescriptor;
 import java.util.Arrays;
 import java.util.List;
@@ -27,6 +28,7 @@ final class SessionPortal {
     volatile boolean geometryAvailable = true;
     volatile long geometryRevision = 1L;
     volatile boolean mirror;
+    volatile MirrorCoating coating = MirrorCoating.NONE;
     volatile boolean frontSide;
     volatile int recursionDepth;
     volatile double depthBlocks = 24.0D;

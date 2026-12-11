@@ -1,5 +1,6 @@
 package art.arcane.optics.stream;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.shape.FitMode;
 import art.arcane.optics.shape.Shapes;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -152,13 +153,13 @@ final class ViewStreamFixtures {
     }
 
     static ViewStreamMessage.Portal portal() {
-        return new ViewStreamMessage.Portal(7, 2, geometry(List.of()));
+        return new ViewStreamMessage.Portal(7, 2, geometry(List.of()), MirrorCoating.NONE);
     }
 
     static ViewStreamMessage.Portal portalNested() {
         ApertureDescriptor child = new ApertureDescriptor(2, 0, 5, 2, false, 1, true, 2, 2, ApertureDescriptor.apertureMask(2, 2,
             new boolean[] {true, true, true, true}), ShapeDescriptor.FULL, 0.25F, 0.5F, 1.0F, 32, 0, 0, 0, 1, 0, 0, 0, 0.0D, 7, 0L, List.of());
-        return new ViewStreamMessage.Portal(8, 1, geometry(List.of(child)));
+        return new ViewStreamMessage.Portal(8, 1, geometry(List.of(child)), MirrorCoating.NONE);
     }
 
     static ViewStreamMessage.PlateBegin plateBegin(boolean hashes) {

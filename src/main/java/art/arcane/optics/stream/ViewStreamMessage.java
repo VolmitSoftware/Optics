@@ -6,6 +6,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -86,9 +87,10 @@ public sealed interface ViewStreamMessage {
         }
     }
 
-    record Portal(int portalKey, int geometryRevision, ApertureDescriptor geometry) implements Projection {
+    record Portal(int portalKey, int geometryRevision, ApertureDescriptor geometry, MirrorCoating coating) implements Projection {
         public Portal {
             Objects.requireNonNull(geometry, "geometry");
+            Objects.requireNonNull(coating, "coating");
         }
 
         @Override

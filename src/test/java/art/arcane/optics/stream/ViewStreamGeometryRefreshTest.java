@@ -1,6 +1,7 @@
 package art.arcane.optics.stream;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -94,5 +95,61 @@ final class ViewStreamGeometryRefreshTest {
         assertTrue(harness.client.portals.values().stream().anyMatch(ApertureDescriptor::frontSide));
         assertTrue(harness.access.contexts.containsValue(child.id));
         assertTrue(harness.warnings.isEmpty(), harness.warnings.toString());
+    }
+
+    @Test
+    void coatingEditsResendTheDescriptorWithoutRebuildingTheMesh() throws ViewStreamProtocolException {
+        SessionHarness harness = new SessionHarness(SessionHarness.options(false, 0));
+        harness.access.meshDistance = 32;
+        SessionPortal root = harness.access.add(new SessionPortal("coated root", 0));
+        SessionPortal child = new SessionPortal("coated child", 8);
+        root.mirror = true;
+        root.recursionDepth = 1;
+        child.mirror = true;
+        harness.access.nested.put(root.id, List.of(child));
+        harness.handshake(SessionHarness.NATIVE_CAPS);
+        harness.tick();
+        Map<Integer, ApertureDescriptor> initial = Map.copyOf(harness.client.portals);
+        int descriptors = harness.sent(ViewStreamMessageType.PORTAL);
+        int begins = harness.sent(ViewStreamMessageType.MESH_BEGIN);
+        assertEquals(MirrorCoating.NONE, ((ViewStreamMessage.Portal) harness.last(ViewStreamMessageType.PORTAL)).coating());
+
+        MirrorCoating rootCoating = new MirrorCoating(0.5F, 0.25F, 0x204060);
+        root.coating = rootCoating;
+        root.geometryRevision++;
+        harness.tick();
+
+        assertEquals(descriptors + 1, harness.sent(ViewStreamMessageType.PORTAL));
+        ViewStreamMessage.Portal resent = (ViewStreamMessage.Portal) harness.last(ViewStreamMessageType.PORTAL);
+        assertEquals(rootCoating, resent.coating());
+        assertEquals(initial.get(resent.portalKey()), resent.geometry());
+        assertEquals(initial, harness.client.portals);
+        assertEquals(begins, harness.sent(ViewStreamMessageType.MESH_BEGIN));
+
+        MirrorCoating childCoating = new MirrorCoating(0.0F, 1.0F, 0xFFFFFF);
+        child.coating = childCoating;
+        child.geometryRevision++;
+        harness.tick();
+
+        assertEquals(descriptors + 2, harness.sent(ViewStreamMessageType.PORTAL));
+        ViewStreamMessage.Portal nested = (ViewStreamMessage.Portal) harness.last(ViewStreamMessageType.PORTAL);
+        assertEquals(childCoating, nested.coating());
+        assertNotEquals(resent.portalKey(), nested.portalKey());
+        assertEquals(begins, harness.sent(ViewStreamMessageType.MESH_BEGIN));
+
+        harness.tick();
+        assertEquals(descriptors + 2, harness.sent(ViewStreamMessageType.PORTAL));
+        assertTrue(harness.warnings.isEmpty(), harness.warnings.toString());
+    }
+
+    @Test
+    void portalsThatAreNotMirrorsCarryNoCoating() throws ViewStreamProtocolException {
+        SessionHarness harness = new SessionHarness(SessionHarness.options(false, 0));
+        harness.access.meshDistance = 32;
+        SessionPortal portal = harness.access.add(new SessionPortal("plain portal", 0));
+        portal.coating = new MirrorCoating(0.0F, 0.0F, 0xFF0000);
+        harness.handshake(SessionHarness.NATIVE_CAPS);
+        harness.tick();
+        assertEquals(MirrorCoating.NONE, ((ViewStreamMessage.Portal) harness.last(ViewStreamMessageType.PORTAL)).coating());
     }
 }

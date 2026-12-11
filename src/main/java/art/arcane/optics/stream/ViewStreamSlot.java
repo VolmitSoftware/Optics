@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.nio.ByteBuffer;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.internal.stream.EncodedPlate;
 import art.arcane.optics.plate.ViewPlate;
 
@@ -21,6 +22,7 @@ final class ViewStreamSlot<B> {
     long lastEffectTick;
     long geometryStamp;
     ApertureDescriptor baseGeometry;
+    MirrorCoating coating = MirrorCoating.NONE;
     ViewPlate<B> observedPlate;
     ViewStreamSlot<B> standbySlot;
     EntityFrameTarget entityTarget;
@@ -34,7 +36,7 @@ final class ViewStreamSlot<B> {
 
     boolean laneAttached;
     boolean announced;
-    ApertureDescriptor sentGeometry;
+    GeometrySnapshot sentSnapshot;
     int geometryRevision;
     ViewPlate<B> sentPlate;
     EncodedPlate sentEncoded;
@@ -70,6 +72,7 @@ final class ViewStreamSlot<B> {
         next.lastEffectTick = lastEffectTick;
         next.geometryStamp = geometryStamp;
         next.baseGeometry = baseGeometry;
+        next.coating = coating;
         next.observedPlate = observedPlate;
         next.target = target;
         next.needFullEntities = true;
@@ -80,6 +83,11 @@ final class ViewStreamSlot<B> {
     ApertureDescriptor geometry() {
         GeometrySnapshot snapshot = geometrySnapshot;
         return snapshot == null ? null : snapshot.geometry();
+    }
+
+    ApertureDescriptor sentGeometry() {
+        GeometrySnapshot sent = sentSnapshot;
+        return sent == null ? null : sent.geometry();
     }
 
     boolean nestedChild() {
@@ -100,7 +108,7 @@ final class ViewStreamSlot<B> {
         return awaitingEncoded != null;
     }
 
-    record GeometrySnapshot(ApertureDescriptor geometry, ViewStreamEndpoints.GeometryMetadata metadata) {
+    record GeometrySnapshot(ApertureDescriptor geometry, MirrorCoating coating, ViewStreamEndpoints.GeometryMetadata metadata) {
     }
 
     record PlateTarget<B>(ViewPlate<B> plate, BrickLightSource light) {

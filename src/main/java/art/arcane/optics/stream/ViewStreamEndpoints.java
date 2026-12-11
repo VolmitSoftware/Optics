@@ -8,6 +8,7 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.plate.ViewPlate;
 
 public interface ViewStreamEndpoints<O, B> {
@@ -16,6 +17,11 @@ public interface ViewStreamEndpoints<O, B> {
     long geometryRevision(O observer, UUID portal);
 
     ApertureDescriptor geometry(O observer, UUID portal, SessionPalette palette);
+
+    /** The coating of a mirror endpoint; read again whenever its geometry revision changes. */
+    default MirrorCoating coating(O observer, UUID portal) {
+        return MirrorCoating.NONE;
+    }
 
     default GeometryMetadata geometryMetadata(O observer, UUID portal, GeometryMetadataContext context) {
         return GeometryMetadata.NONE;

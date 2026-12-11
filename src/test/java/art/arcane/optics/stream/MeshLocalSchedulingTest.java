@@ -1,5 +1,6 @@
 package art.arcane.optics.stream;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.view.WorldChangeTracker;
 import org.junit.jupiter.api.Test;
@@ -65,8 +66,8 @@ final class MeshLocalSchedulingTest {
             access.localWorld = true;
             access.meshChanges = new WorldChangeTracker();
             slot = new ViewStreamSlot<>(portal.id, 1, false);
-            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(256), ViewStreamEndpoints.GeometryMetadata.NONE);
-            slot.sentGeometry = slot.geometry();
+            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(256), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+            slot.sentSnapshot = slot.geometrySnapshot;
             slot.announced = true;
             slot.laneAttached = true;
             coordinates = new ArrayList<>();

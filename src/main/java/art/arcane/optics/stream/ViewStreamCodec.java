@@ -15,6 +15,7 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.aperture.MirrorCoating;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -387,6 +388,16 @@ public final class ViewStreamCodec {
         }
     }
 
+    private static MirrorCoating readCoating(ViewStreamReader in) throws ViewStreamProtocolException {
+        float reflectance = in.f32();
+        float fresnel = in.f32();
+        int baseRgb = in.i32();
+        if (!MirrorCoating.valid(reflectance, fresnel, baseRgb)) {
+            throw new ViewStreamProtocolException("invalid mirror coating " + reflectance + "/" + fresnel + "/" + Integer.toHexString(baseRgb));
+        }
+        return new MirrorCoating(reflectance, fresnel, baseRgb);
+    }
+
     public static ApertureDescriptor readGeometry(ViewStreamReader in, int depth) throws ViewStreamProtocolException {
         if (depth >= ViewStreamLimits.MAX_GEOMETRY_DEPTH) {
             throw new ViewStreamProtocolException("portal geometry nested deeper than " + ViewStreamLimits.MAX_GEOMETRY_DEPTH);
@@ -644,6 +655,9 @@ public final class ViewStreamCodec {
                 out.varint(m.portalKey());
                 out.i32(m.geometryRevision());
                 writeGeometry(out, m.geometry(), 0);
+                out.f32(m.coating().reflectance());
+                out.f32(m.coating().fresnel());
+                out.i32(m.coating().baseRgb());
             }
             case ViewStreamMessage.PortalDrop m -> out.varint(m.portalKey());
             case ViewStreamMessage.PortalAffine m -> {
@@ -896,7 +910,8 @@ public final class ViewStreamCodec {
             case PORTAL -> {
                 int portalKey = in.varint();
                 int revision = in.i32();
-                yield new ViewStreamMessage.Portal(portalKey, revision, readGeometry(in, 0));
+                ApertureDescriptor geometry = readGeometry(in, 0);
+                yield new ViewStreamMessage.Portal(portalKey, revision, geometry, readCoating(in));
             }
             case PORTAL_DROP -> new ViewStreamMessage.PortalDrop(in.varint());
             case MESH_BEGIN -> {

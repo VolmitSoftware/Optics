@@ -14,6 +14,8 @@ import java.util.Objects;
 
 public final class AperturePolygon {
     private static final int MAX_MESH_SUBDIVISIONS = 16;
+    private static final int BOUNDARIES = 6;
+    private static final int CLIPPED_VERTICES = 4 + BOUNDARIES;
 
     private final ApertureDescriptor geometry;
     private final boolean shaped;
@@ -123,6 +125,23 @@ public final class AperturePolygon {
     }
 
     public List<ClipVertex> project(Rectangle rectangle, double[] matrix, ClipDepth depth) {
+        Objects.requireNonNull(rectangle, "rectangle");
+        requireViewProjection(matrix, depth);
+        double[] corners = {rectangle.minColumn(), rectangle.minRow(), rectangle.maxColumn(), rectangle.minRow(),
+            rectangle.maxColumn(), rectangle.maxRow(), rectangle.minColumn(), rectangle.maxRow()};
+        if (reverseWinding) {
+            corners = new double[]{corners[0], corners[1], corners[6], corners[7], corners[4], corners[5], corners[2], corners[3]};
+        }
+        double[] work = clipWork();
+        int count = clip(corners, 4, matrix, depth, work);
+        List<ClipVertex> output = new ArrayList<>(count);
+        for (int vertex = 0; vertex < count; vertex++) {
+            output.add(new ClipVertex(work[vertex * 4], work[vertex * 4 + 1], work[vertex * 4 + 2], work[vertex * 4 + 3]));
+        }
+        return List.copyOf(output);
+    }
+
+    static void requireViewProjection(double[] matrix, ClipDepth depth) {
         Objects.requireNonNull(matrix, "matrix");
         Objects.requireNonNull(depth, "depth");
         if (matrix.length != 16) {
@@ -133,26 +152,131 @@ public final class AperturePolygon {
                 throw new IllegalArgumentException("View projection matrix must be finite");
             }
         }
-        List<ClipVertex> polygon = new ArrayList<>(4);
-        for (Vec3d point : vertices(rectangle)) {
-            polygon.add(transform(point, matrix));
+    }
+
+    /** Scratch for {@link #projectDevice}: two buffers of the most vertices a clipped quad can have. */
+    static double[] clipWork() {
+        return new double[2 * CLIPPED_VERTICES * 4];
+    }
+
+    /**
+     * Clips a convex plane polygon of up to four (column, row) vertices like {@link #project} and writes the device
+     * x, y of what remains into {@code device}. Returns the vertex count, zero when nothing of nonzero area remains. The
+     * matrix must have passed {@link #requireViewProjection}.
+     */
+    int projectDevice(double[] plane, int vertices, double[] matrix, ClipDepth depth, double[] work, double[] device) {
+        int count = clip(plane, vertices, matrix, depth, work);
+        for (int vertex = 0; vertex < count; vertex++) {
+            double w = work[vertex * 4 + 3];
+            device[vertex * 2] = work[vertex * 4] / w;
+            device[vertex * 2 + 1] = work[vertex * 4 + 1] / w;
         }
-        for (int boundary = 0; boundary < 6 && !polygon.isEmpty(); boundary++) {
-            polygon = clip(polygon, boundary, depth);
+        return count;
+    }
+
+    /** Leaves the clipped clip-space vertices at the start of {@code work} and returns their count. */
+    private int clip(double[] plane, int vertices, double[] matrix, ClipDepth depth, double[] work) {
+        for (int vertex = 0; vertex < vertices; vertex++) {
+            double column = plane[vertex * 2];
+            double row = plane[vertex * 2 + 1];
+            double x = coordinate(0, column, row);
+            double y = coordinate(1, column, row);
+            double z = coordinate(2, column, row);
+            int at = vertex * 4;
+            work[at] = matrix[0] * x + matrix[4] * y + matrix[8] * z + matrix[12];
+            work[at + 1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
+            work[at + 2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
+            work[at + 3] = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15];
         }
-        List<ClipVertex> output = new ArrayList<>(polygon.size());
-        for (ClipVertex vertex : polygon) {
-            if (vertex.w() > 0) {
-                ClipVertex clamped = new ClipVertex(vertex.x(), vertex.y(), Math.min(vertex.z(), vertex.w()), vertex.w());
-                if (output.isEmpty() || !same(output.getLast(), clamped)) {
-                    output.add(clamped);
+        int count = vertices;
+        int from = 0;
+        int to = CLIPPED_VERTICES * 4;
+        for (int boundary = 0; boundary < BOUNDARIES; boundary++) {
+            count = count == 0 ? 0 : clip(work, from, count, to, boundary, depth);
+            int swap = from;
+            from = to;
+            to = swap;
+        }
+        return finish(work, count);
+    }
+
+    private static int clip(double[] work, int from, int count, int to, int boundary, ClipDepth depth) {
+        int written = 0;
+        int previous = from + (count - 1) * 4;
+        double previousDistance = distance(work, previous, boundary, depth);
+        for (int vertex = 0; vertex < count; vertex++) {
+            int current = from + vertex * 4;
+            double currentDistance = distance(work, current, boundary, depth);
+            if ((previousDistance >= 0) != (currentDistance >= 0)) {
+                double fraction = previousDistance / (previousDistance - currentDistance);
+                int at = to + written++ * 4;
+                for (int component = 0; component < 4; component++) {
+                    work[at + component] = work[previous + component] + (work[current + component] - work[previous + component]) * fraction;
                 }
             }
+            if (currentDistance >= 0) {
+                System.arraycopy(work, current, work, to + written++ * 4, 4);
+            }
+            previous = current;
+            previousDistance = currentDistance;
         }
-        if (output.size() > 1 && same(output.getFirst(), output.getLast())) {
-            output.removeLast();
+        return written;
+    }
+
+    private static double distance(double[] work, int vertex, int boundary, ClipDepth depth) {
+        double x = work[vertex];
+        double y = work[vertex + 1];
+        double z = work[vertex + 2];
+        double w = work[vertex + 3];
+        return switch (boundary) {
+            case 0 -> w;
+            case 1 -> x + w;
+            case 2 -> w - x;
+            case 3 -> y + w;
+            case 4 -> w - y;
+            default -> depth == ClipDepth.ZERO_TO_ONE ? z : z + w;
+        };
+    }
+
+    /** Drops vertices on or behind the eye plane, clamps depth, removes repeats and rejects what has no area. */
+    private static int finish(double[] work, int count) {
+        int kept = 0;
+        for (int vertex = 0; vertex < count; vertex++) {
+            int at = vertex * 4;
+            double w = work[at + 3];
+            if (!(w > 0)) {
+                continue;
+            }
+            int into = kept * 4;
+            work[into] = work[at];
+            work[into + 1] = work[at + 1];
+            work[into + 2] = Math.min(work[at + 2], w);
+            work[into + 3] = w;
+            if (kept == 0 || !same(work, into - 4, into)) {
+                kept++;
+            }
         }
-        return output.size() < 3 || projectedArea(output) == 0 ? List.of() : List.copyOf(output);
+        if (kept > 1 && same(work, 0, (kept - 1) * 4)) {
+            kept--;
+        }
+        return kept < 3 || projectedArea(work, kept) == 0 ? 0 : kept;
+    }
+
+    private static boolean same(double[] work, int first, int second) {
+        return work[first] == work[second] && work[first + 1] == work[second + 1] && work[first + 2] == work[second + 2]
+            && work[first + 3] == work[second + 3];
+    }
+
+    private static double projectedArea(double[] work, int count) {
+        double area = 0;
+        int previous = (count - 1) * 4;
+        for (int vertex = 0; vertex < count; vertex++) {
+            int at = vertex * 4;
+            area += (work[previous] / work[previous + 3]) * (work[at + 1] / work[at + 3])
+                - (work[at] / work[at + 3]) * (work[previous + 1] / work[previous + 3]);
+            previous = at;
+        }
+        return area;
     }
 
     private List<Rectangle> mergeRows() {
@@ -198,62 +322,6 @@ public final class AperturePolygon {
 
     private double coordinate(int axis, double column, double row) {
         return axis == normalAxis ? planeCoordinate : origin[axis] + (axis == columnAxis ? column : row);
-    }
-
-    private static ClipVertex transform(Vec3d point, double[] matrix) {
-        return new ClipVertex(matrix[0] * point.x() + matrix[4] * point.y() + matrix[8] * point.z() + matrix[12],
-            matrix[1] * point.x() + matrix[5] * point.y() + matrix[9] * point.z() + matrix[13],
-            matrix[2] * point.x() + matrix[6] * point.y() + matrix[10] * point.z() + matrix[14],
-            matrix[3] * point.x() + matrix[7] * point.y() + matrix[11] * point.z() + matrix[15]);
-    }
-
-    private static List<ClipVertex> clip(List<ClipVertex> input, int boundary, ClipDepth depth) {
-        List<ClipVertex> output = new ArrayList<>(input.size() + 1);
-        ClipVertex previous = input.getLast();
-        double previousDistance = distance(previous, boundary, depth);
-        for (ClipVertex current : input) {
-            double currentDistance = distance(current, boundary, depth);
-            if ((previousDistance >= 0) != (currentDistance >= 0)) {
-                double fraction = previousDistance / (previousDistance - currentDistance);
-                output.add(interpolate(previous, current, fraction));
-            }
-            if (currentDistance >= 0) {
-                output.add(current);
-            }
-            previous = current;
-            previousDistance = currentDistance;
-        }
-        return output;
-    }
-
-    private static double distance(ClipVertex vertex, int boundary, ClipDepth depth) {
-        return switch (boundary) {
-            case 0 -> vertex.w();
-            case 1 -> vertex.x() + vertex.w();
-            case 2 -> vertex.w() - vertex.x();
-            case 3 -> vertex.y() + vertex.w();
-            case 4 -> vertex.w() - vertex.y();
-            default -> depth == ClipDepth.ZERO_TO_ONE ? vertex.z() : vertex.z() + vertex.w();
-        };
-    }
-
-    private static ClipVertex interpolate(ClipVertex from, ClipVertex to, double fraction) {
-        return new ClipVertex(from.x() + (to.x() - from.x()) * fraction, from.y() + (to.y() - from.y()) * fraction,
-            from.z() + (to.z() - from.z()) * fraction, from.w() + (to.w() - from.w()) * fraction);
-    }
-
-    private static boolean same(ClipVertex first, ClipVertex second) {
-        return first.x() == second.x() && first.y() == second.y() && first.z() == second.z() && first.w() == second.w();
-    }
-
-    private static double projectedArea(List<ClipVertex> polygon) {
-        double area = 0;
-        ClipVertex previous = polygon.getLast();
-        for (ClipVertex vertex : polygon) {
-            area += (previous.x() / previous.w()) * (vertex.y() / vertex.w()) - (vertex.x() / vertex.w()) * (previous.y() / previous.w());
-            previous = vertex;
-        }
-        return area;
     }
 
     public record Plane(double x, double y, double z, double offset) {

@@ -15,9 +15,9 @@ final class FrameCountersTest {
         counters.pass();
         counters.draw(36, 1);
         counters.draw(6, 4);
-        counters.projection(0);
-        counters.projection(0);
-        counters.projection(2);
+        counters.projection(0, 0.0D);
+        counters.projection(0, 0.0D);
+        counters.projection(2, 0.0D);
         counters.sections(12);
         counters.sections(3);
         FrameSnapshot frame = counters.finishFrame();
@@ -70,7 +70,34 @@ final class FrameCountersTest {
     @Test
     void negativeDepthIsRejected() {
         FrameCounters counters = new FrameCounters(new StepClock());
-        assertThrows(IllegalArgumentException.class, () -> counters.projection(-1));
+        assertThrows(IllegalArgumentException.class, () -> counters.projection(-1, 0.0D));
+    }
+
+    @Test
+    void coverageSumsPerDepth() {
+        FrameCounters counters = new FrameCounters(new StepClock());
+        counters.projection(0, 0.25D);
+        counters.projection(0, 0.5D);
+        counters.projection(2, 0.125D);
+        FrameSnapshot frame = counters.finishFrame();
+        assertEquals(0.75D, frame.coverage(0));
+        assertEquals(0.0D, frame.coverage(1));
+        assertEquals(0.125D, frame.coverage(2));
+        assertEquals(0.0D, frame.coverage(7));
+        assertEquals(0.0D, frame.coverage(-1));
+        assertEquals(0.875D, frame.coverage());
+        FrameSnapshot next = counters.finishFrame();
+        assertEquals(0.0D, next.coverage(0));
+        assertEquals(0.0D, next.coverage());
+    }
+
+    @Test
+    void coverageOutsideTheScreenIsRejected() {
+        FrameCounters counters = new FrameCounters(new StepClock());
+        for (double coverage : new double[]{-0.1D, 1.5D, Double.NaN, Double.POSITIVE_INFINITY}) {
+            assertThrows(IllegalArgumentException.class, () -> counters.projection(0, coverage));
+        }
+        assertEquals(0, counters.finishFrame().projections());
     }
 
     @Test
@@ -169,7 +196,7 @@ final class FrameCountersTest {
         FrameCounters counters = new FrameCounters(new StepClock());
         counters.pass();
         counters.draw(3, 1);
-        counters.projection(1);
+        counters.projection(1, 0.5D);
         counters.gpu(GpuSpan.DESTINATION, 500);
         counters.gpuTiming(GpuTiming.MEASURED);
         FrameSnapshot first = counters.finishFrame();
@@ -181,6 +208,8 @@ final class FrameCountersTest {
         assertEquals(0, second.draws());
         assertEquals(0, second.projections());
         assertEquals(0, second.depths());
+        assertEquals(0.5D, first.coverage(1));
+        assertEquals(0.0D, second.coverage(1));
         assertEquals(500, first.gpuNanos(GpuSpan.DESTINATION));
         assertEquals(0, second.gpuTotalNanos());
         assertEquals(GpuTiming.MEASURED, first.gpuTiming());
@@ -210,12 +239,13 @@ final class FrameCountersTest {
     @Test
     void snapshotsDoNotChangeWhenCountingContinues() {
         FrameCounters counters = new FrameCounters(new StepClock());
-        counters.projection(0);
+        counters.projection(0, 0.25D);
         FrameSnapshot frame = counters.finishFrame();
-        counters.projection(0);
-        counters.projection(0);
+        counters.projection(0, 0.25D);
+        counters.projection(0, 0.25D);
         assertEquals(1, frame.projections(0));
         assertEquals(1, frame.projections());
+        assertEquals(0.25D, frame.coverage(0));
     }
 
     private static final class StepClock implements LongSupplier {

@@ -2,6 +2,7 @@ package art.arcane.optics.render.counters;
 
 import java.util.Arrays;
 import java.util.function.Predicate;
+import java.util.function.ToDoubleFunction;
 import java.util.function.ToLongFunction;
 
 /** The last frames up to a capacity the caller picks, with min, median and max of any counter across them. */
@@ -61,6 +62,19 @@ public final class FrameWindow {
         }
         Arrays.sort(values, 0, matched);
         return new WindowStat(values[0], values[(matched - 1) / 2], values[matched - 1]);
+    }
+
+    /** A fractional counter's spread over the window, with the median chosen as {@link #stat} chooses it. */
+    public FractionStat fractionStat(ToDoubleFunction<FrameSnapshot> counter) {
+        if (size == 0) {
+            throw new IllegalStateException("no frames");
+        }
+        double[] values = new double[size];
+        for (int index = 0; index < size; index++) {
+            values[index] = counter.applyAsDouble(frames[index]);
+        }
+        Arrays.sort(values);
+        return new FractionStat(values[0], values[(size - 1) / 2], values[size - 1]);
     }
 
     public int count(Predicate<FrameSnapshot> filter) {

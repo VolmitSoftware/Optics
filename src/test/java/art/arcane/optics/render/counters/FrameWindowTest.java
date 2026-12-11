@@ -84,6 +84,17 @@ final class FrameWindowTest {
     }
 
     @Test
+    void fractionStatisticsReportMinMedianMax() {
+        FrameWindow window = new FrameWindow(4);
+        assertThrows(IllegalStateException.class, () -> window.fractionStat(FrameSnapshot::coverage));
+        for (double coverage : new double[] {0.5D, 0.125D, 0.75D, 0.25D}) {
+            window.add(coverageFrame(coverage));
+        }
+        assertEquals(new FractionStat(0.125D, 0.25D, 0.75D), window.fractionStat(FrameSnapshot::coverage));
+        assertEquals(new FractionStat(0.0D, 0.0D, 0.0D), window.fractionStat(frame -> frame.coverage(3)));
+    }
+
+    @Test
     void clearEmptiesTheWindow() {
         FrameWindow window = new FrameWindow(2);
         window.add(frame(1));
@@ -96,6 +107,12 @@ final class FrameWindowTest {
         FrameCounters counters = new FrameCounters(() -> 0L);
         counters.gpu(GpuSpan.DESTINATION, nanos);
         counters.gpuTiming(timing);
+        return counters.finishFrame();
+    }
+
+    private static FrameSnapshot coverageFrame(double coverage) {
+        FrameCounters counters = new FrameCounters(() -> 0L);
+        counters.projection(0, coverage);
         return counters.finishFrame();
     }
 

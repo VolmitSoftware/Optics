@@ -1,5 +1,6 @@
 package art.arcane.optics.stream;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -33,8 +34,8 @@ final class MeshStreamTest {
         for (int key = 1; key <= 2; key++) {
             SessionPortal portal = access.add(new SessionPortal("cached-" + key, key * 32));
             ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, key, false);
-            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), ViewStreamEndpoints.GeometryMetadata.NONE);
-            slot.sentGeometry = slot.geometry();
+            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+            slot.sentSnapshot = slot.geometrySnapshot;
             slot.announced = true;
             slot.laneAttached = true;
             slots.add(slot);
@@ -69,12 +70,12 @@ final class MeshStreamTest {
         SessionPortal blockedPortal = access.add(new SessionPortal("blocked", 0));
         SessionPortal readyPortal = access.add(new SessionPortal("ready", 0));
         ViewStreamSlot<String> blocked = new ViewStreamSlot<String>(blockedPortal.id, 1, false);
-        blocked.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(blockedPortal.geometry(new SessionPalette()), ViewStreamEndpoints.GeometryMetadata.NONE);
-        blocked.sentGeometry = blocked.geometry();
+        blocked.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(blockedPortal.geometry(new SessionPalette()), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        blocked.sentSnapshot = blocked.geometrySnapshot;
         blocked.laneAttached = true;
         ViewStreamSlot<String> root = new ViewStreamSlot<String>(readyPortal.id, 2, false);
-        root.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(readyPortal.geometry(new SessionPalette()), ViewStreamEndpoints.GeometryMetadata.NONE);
-        root.sentGeometry = root.geometry();
+        root.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(readyPortal.geometry(new SessionPalette()), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        root.sentSnapshot = root.geometrySnapshot;
         root.laneAttached = true;
         root.announced = true;
         Vec3d eye = new Vec3d(11, 67, 15);
@@ -163,8 +164,8 @@ final class MeshStreamTest {
         access.meshChanges = new WorldChangeTracker();
         SessionPortal portal = access.add(new SessionPortal("dirty-refresh", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         Vec3d eye = new Vec3d(11, 67, 15);
@@ -259,8 +260,8 @@ final class MeshStreamTest {
         FakeEndpoints access = new FakeEndpoints(new ArrayList<String>());
         SessionPortal portal = access.add(new SessionPortal("refresh", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         MeshStream<String> stream = new MeshStream<String>();
@@ -286,8 +287,8 @@ final class MeshStreamTest {
         FakeEndpoints access = new FakeEndpoints(new ArrayList<String>());
         SessionPortal portal = access.add(new SessionPortal("moving-refresh", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         MeshStream<String> stream = new MeshStream<String>();
@@ -335,8 +336,8 @@ final class MeshStreamTest {
         FakeEndpoints access = new FakeEndpoints(new ArrayList<String>());
         SessionPortal portal = access.add(new SessionPortal("progress", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(208), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(208), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         MeshStream<String> stream = new MeshStream<String>();
@@ -452,8 +453,8 @@ final class MeshStreamTest {
         FakeEndpoints access = new FakeEndpoints(new ArrayList<String>());
         SessionPortal portal = access.add(new SessionPortal("refresh-during-load", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         MeshStream<String> stream = new MeshStream<String>();
@@ -533,8 +534,8 @@ final class MeshStreamTest {
         SessionPortal portal = access.add(new SessionPortal("stable parent", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
         ApertureDescriptor base = portal.geometry(new SessionPalette()).withDepth(512);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(base, ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(base, MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         MeshStream<String> stream = new MeshStream<String>();
@@ -545,8 +546,8 @@ final class MeshStreamTest {
             base.withNested(List.of(first.withNested(List.of(second)), second)),
             base.withNested(List.of(second, first)), base);
         for (int index = 0; index < changes.size(); index++) {
-            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(changes.get(index), ViewStreamEndpoints.GeometryMetadata.NONE);
-            slot.sentGeometry = slot.geometry();
+            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(changes.get(index), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+            slot.sentSnapshot = slot.geometrySnapshot;
             stream.beginTick();
             stream.refresh(slot, access, "observer", 1000 + index, (1000 + index) * SessionHarness.TICK_NANOS,
                 false, new Vec3d(11, 67, 15));
@@ -557,8 +558,8 @@ final class MeshStreamTest {
                 assertFalse(control instanceof ViewStreamMessage.MeshDrop);
             }
         }
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(base.withDepth(256), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(base.withDepth(256), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         stream.beginTick();
         stream.refresh(slot, access, "observer", 1004, 1004 * SessionHarness.TICK_NANOS,
             false, new Vec3d(11, 67, 15));
@@ -572,8 +573,8 @@ final class MeshStreamTest {
         FakeEndpoints access = new FakeEndpoints(new ArrayList<String>());
         SessionPortal portal = access.add(new SessionPortal("retention", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         MeshStream<String> stream = new MeshStream<String>();
@@ -626,8 +627,8 @@ final class MeshStreamTest {
         FakeEndpoints access = new FakeEndpoints(new ArrayList<String>());
         SessionPortal portal = access.add(new SessionPortal("deadline", 0));
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), ViewStreamEndpoints.GeometryMetadata.NONE);
-        slot.sentGeometry = slot.geometry();
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(512), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;
         slot.laneAttached = true;
         Vec3d eye = new Vec3d(11, 67, 15);

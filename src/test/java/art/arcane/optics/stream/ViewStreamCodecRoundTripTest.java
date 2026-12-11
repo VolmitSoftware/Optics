@@ -1,5 +1,6 @@
 package art.arcane.optics.stream;
 
+import art.arcane.optics.aperture.MirrorCoating;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -180,13 +181,56 @@ final class ViewStreamCodecRoundTripTest {
     }
 
     @Test
+    void mirrorCoatingRoundTripsAsTwelveTrailingBytes() throws ViewStreamProtocolException {
+        ApertureDescriptor geometry = ViewStreamFixtures.geometry(List.of());
+        MirrorCoating coating = new MirrorCoating(0.35F, 0.8F, 0x3366CC);
+        ViewStreamMessage.Portal portal = new ViewStreamMessage.Portal(7, 2, geometry, coating);
+        byte[] coated = ViewStreamFixtures.CODEC.encodeS2C(portal, 3, 0, false);
+        byte[] plain = ViewStreamFixtures.CODEC.encodeS2C(new ViewStreamMessage.Portal(7, 2, geometry, MirrorCoating.NONE), 3, 0, false);
+        assertEquals(plain.length, coated.length);
+        ViewStreamMessage decoded = ViewStreamFixtures.CODEC.decodeS2C(coated, ViewStreamCapability.ALL).message();
+        assertEquals(portal, decoded);
+        assertEquals(coating, ((ViewStreamMessage.Portal) decoded).coating());
+        ByteBuffer tail = ByteBuffer.wrap(coated, coated.length - 12, 12).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(0.35F, tail.getFloat());
+        assertEquals(0.8F, tail.getFloat());
+        assertEquals(0x3366CC, tail.getInt());
+        assertEquals(MirrorCoating.NONE, ((ViewStreamMessage.Portal) ViewStreamFixtures.CODEC.decodeS2C(plain, ViewStreamCapability.ALL).message()).coating());
+    }
+
+    @Test
+    void malformedMirrorCoatingsAreProtocolErrors() throws ViewStreamProtocolException {
+        byte[] valid = ViewStreamFixtures.CODEC.encodeS2C(ViewStreamFixtures.portal(), 3, 0, false);
+        int tail = valid.length - 12;
+        List<byte[]> invalid = new ArrayList<>();
+        invalid.add(withFloat(valid, tail, Float.NaN));
+        invalid.add(withFloat(valid, tail, 1.5F));
+        invalid.add(withFloat(valid, tail, -0.25F));
+        invalid.add(withFloat(valid, tail + 4, Float.POSITIVE_INFINITY));
+        invalid.add(withFloat(valid, tail + 4, 2.0F));
+        byte[] wideRgb = valid.clone();
+        ByteBuffer.wrap(wideRgb, tail + 8, 4).order(ByteOrder.LITTLE_ENDIAN).putInt(0x01000000);
+        invalid.add(wideRgb);
+        invalid.add(Arrays.copyOf(valid, valid.length - 1));
+        for (byte[] payload : invalid) {
+            assertThrows(ViewStreamProtocolException.class, () -> ViewStreamFixtures.CODEC.decodeS2C(payload, ViewStreamCapability.ALL));
+        }
+    }
+
+    private static byte[] withFloat(byte[] payload, int offset, float value) {
+        byte[] copy = payload.clone();
+        ByteBuffer.wrap(copy, offset, 4).order(ByteOrder.LITTLE_ENDIAN).putFloat(value);
+        return copy;
+    }
+
+    @Test
     void apertureShapesRoundTripAndFullShapesCostOneByte() throws ViewStreamProtocolException {
         ApertureDescriptor base = ViewStreamFixtures.geometry(List.of());
         List<ShapeDescriptor> shapes = List.of(ShapeDescriptor.FULL, ShapeDescriptor.parse("flower(petals=7,depth=0.7)@rotate(15)"),
             ShapeDescriptor.parse("polygon(points=0:1;-1:-1;1:-1)@fit(stretch)"), ShapeDescriptor.parse("(circle-ring)&star@fit(cover)"));
         for (ShapeDescriptor shape : shapes) {
             ApertureDescriptor geometry = base.withShape(shape);
-            ViewStreamMessage.Portal portal = new ViewStreamMessage.Portal(7, 2, geometry);
+            ViewStreamMessage.Portal portal = new ViewStreamMessage.Portal(7, 2, geometry, MirrorCoating.NONE);
             ViewStreamMessage decoded = ViewStreamFixtures.CODEC.decodeS2C(ViewStreamFixtures.CODEC.encodeS2C(portal, 3, 0),
                 ViewStreamCapability.ALL).message();
             assertEquals(portal, decoded, shape.format());

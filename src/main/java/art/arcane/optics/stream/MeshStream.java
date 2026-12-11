@@ -201,7 +201,7 @@ final class MeshStream<B> {
             if (state == null || state.generation != next.generation || entry == null || entry.revision != next.revision) {
                 continue;
             }
-            if (!state.begun || !next.slot.announced || next.slot.sentGeometry != next.slot.geometry()) {
+            if (!state.begun || !next.slot.announced || next.slot.sentGeometry() != next.slot.geometry()) {
                 ready.add(next);
                 continue;
             }
