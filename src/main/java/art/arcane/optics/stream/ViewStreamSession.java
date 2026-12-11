@@ -861,7 +861,7 @@ public final class ViewStreamSession<O, B> {
             }
             try {
                 changed |= mesh.refresh(slot, portals, player, serverTick, platform.nanoClock().getAsLong(),
-                    true, portals.meshEye(player));
+                    true, portals.meshEye(player, slot.portalId));
             } catch (IllegalStateException failure) {
                 platform.warnings().accept("View stream mesh failed for endpoint " + slot.portalId + " and player " + playerId, failure);
                 mesh.remove(slot.key);

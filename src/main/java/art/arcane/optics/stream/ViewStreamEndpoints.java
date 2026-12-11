@@ -31,6 +31,11 @@ public interface ViewStreamEndpoints<O, B> {
         return null;
     }
 
+    /** The eye a root view's sections are planned from: the observer's, unless the endpoint sees that view from elsewhere. */
+    default Vec3d meshEye(O observer, UUID portal) {
+        return meshEye(observer);
+    }
+
     default void prepareNested(O observer, UUID context, UUID parentContext, UUID portal) {
     }
 
