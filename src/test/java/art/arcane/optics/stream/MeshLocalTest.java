@@ -1,6 +1,7 @@
 package art.arcane.optics.stream;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.entity.EntitySnapshot;
 import org.junit.jupiter.api.Test;
@@ -108,7 +109,7 @@ final class MeshLocalTest {
         ViewStreamMessage.MeshClaim claim = new ViewStreamMessage.MeshClaim(ready.coordinate().x(), ready.coordinate().y(),
             ready.coordinate().z(), 41);
         assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, fixture.begin.generation(), 1, true, List.of(claim))));
-        fixture.slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(fixture.slot.geometry().withDepth(48), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        fixture.slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(fixture.slot.geometry().withDepth(48), ApertureCoating.NONE, ViewStyle.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
         fixture.refresh(14);
         ViewStreamMessage.MeshBegin next = (ViewStreamMessage.MeshBegin) fixture.stream.pollControl(key -> true);
         assertTrue(next.generation() > ready.generation());
@@ -225,7 +226,7 @@ final class MeshLocalTest {
         UUID id = UUID.randomUUID();
         assertTrue(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, fixture.begin.generation(), 1, true,
             List.of(), List.of(id))));
-        fixture.slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(fixture.slot.geometry().withDepth(48), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+        fixture.slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(fixture.slot.geometry().withDepth(48), ApertureCoating.NONE, ViewStyle.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
         fixture.refresh(2);
         ViewStreamMessage.MeshBegin next = (ViewStreamMessage.MeshBegin) fixture.stream.pollControl(key -> true);
         assertTrue(next.generation() > fixture.begin.generation());
@@ -258,7 +259,7 @@ final class MeshLocalTest {
             portal.mirror = mirror;
             access.localWorld = local;
             slot = new ViewStreamSlot<>(portal.id, 1, false);
-            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()), MirrorCoating.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
+            slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()), ApertureCoating.NONE, ViewStyle.NONE, ViewStreamEndpoints.GeometryMetadata.NONE);
             slot.sentSnapshot = slot.geometrySnapshot;
             slot.announced = true;
             slot.laneAttached = true;

@@ -32,6 +32,8 @@ public final class FrameCounters {
     private long instances;
     private long sections;
     private long clockReads;
+    private long captures;
+    private long surfaceDraws;
     private GpuTiming gpuTiming = GpuTiming.UNAVAILABLE;
 
     /** @param clock the CPU time source in nanoseconds, read once per phase boundary */
@@ -72,6 +74,16 @@ public final class FrameCounters {
     /** Marks the pass just counted as one that draws a single projection's entities, block entities or clouds. */
     public void featurePass() {
         featurePasses++;
+    }
+
+    /** One styled view resolved into its surface this frame. */
+    public void capture() {
+        captures++;
+    }
+
+    /** One styled aperture drawn from its surface instead of a live view. */
+    public void surfaceDraw() {
+        surfaceDraws++;
     }
 
     /** One write of {@code bytes} bytes of per-frame tables to the device. */
@@ -131,8 +143,10 @@ public final class FrameCounters {
             openCount = 0;
         }
         FrameSnapshot snapshot = new FrameSnapshot(frame, passes, draws, elements, instances, sections,
-            Arrays.copyOf(projectionsByDepth, depths), Arrays.copyOf(coverageByDepth, depths), cpuNanos, gpuNanos, gpuTiming, clockReads, skyPasses, featurePasses, uploads, uploadBytes);
+            Arrays.copyOf(projectionsByDepth, depths), Arrays.copyOf(coverageByDepth, depths), cpuNanos, gpuNanos, gpuTiming, clockReads, skyPasses, featurePasses, uploads, uploadBytes, captures, surfaceDraws);
         frame++;
+        captures = 0L;
+        surfaceDraws = 0L;
         uploads = 0L;
         uploadBytes = 0L;
         passes = 0L;

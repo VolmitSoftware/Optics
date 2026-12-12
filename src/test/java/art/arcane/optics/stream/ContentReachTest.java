@@ -1,6 +1,7 @@
 package art.arcane.optics.stream;
 
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -168,7 +169,7 @@ final class ContentReachTest {
 
     private static ViewStreamSlot<String> slot(SessionPortal portal, int depth) {
         ViewStreamSlot<String> slot = new ViewStreamSlot<String>(portal.id, 1, false);
-        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(depth), MirrorCoating.NONE,
+        slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(portal.geometry(new SessionPalette()).withDepth(depth), ApertureCoating.NONE, ViewStyle.NONE,
             ViewStreamEndpoints.GeometryMetadata.NONE);
         slot.sentSnapshot = slot.geometrySnapshot;
         slot.announced = true;

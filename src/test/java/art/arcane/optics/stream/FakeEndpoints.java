@@ -16,7 +16,7 @@ import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.plate.ViewPlateKey;
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.plate.ViewPlate;
 
 final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
@@ -78,7 +78,7 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     }
 
     @Override
-    public MirrorCoating coating(String observer, UUID portal) {
+    public ApertureCoating coating(String observer, UUID portal) {
         SessionPortal known = portals.get(portal);
         if (known != null) {
             return known.coating;
@@ -90,7 +90,7 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
                 }
             }
         }
-        return MirrorCoating.NONE;
+        return ApertureCoating.NONE;
     }
 
     @Override

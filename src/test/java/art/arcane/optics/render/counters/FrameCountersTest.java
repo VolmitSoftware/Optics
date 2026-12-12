@@ -54,6 +54,22 @@ final class FrameCountersTest {
     }
 
     @Test
+    void surfaceCapturesAndDrawsAreCountedApartAndReset() {
+        FrameCounters counters = new FrameCounters(new StepClock());
+        counters.capture();
+        counters.surfaceDraw();
+        counters.surfaceDraw();
+        FrameSnapshot frame = counters.finishFrame();
+        assertEquals(1, frame.captures());
+        assertEquals(2, frame.surfaceDraws());
+        assertEquals(0, frame.passes());
+        assertEquals(0, frame.draws());
+        FrameSnapshot next = counters.finishFrame();
+        assertEquals(0, next.captures());
+        assertEquals(0, next.surfaceDraws());
+    }
+
+    @Test
     void uploadsCountPerFrame() {
         FrameCounters counters = new FrameCounters(new StepClock());
         counters.upload(16384L);

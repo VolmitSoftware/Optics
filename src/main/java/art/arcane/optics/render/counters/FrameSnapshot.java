@@ -20,10 +20,12 @@ public final class FrameSnapshot {
     private final long featurePasses;
     private final long uploads;
     private final long uploadBytes;
+    private final long captures;
+    private final long surfaceDraws;
 
     FrameSnapshot(long frame, long passes, long draws, long elements, long instances, long sections, int[] projectionsByDepth,
                   double[] coverageByDepth, long[] cpuNanos, long[] gpuNanos, GpuTiming gpuTiming, long clockReads, long skyPasses, long featurePasses, long uploads,
-                  long uploadBytes) {
+                  long uploadBytes, long captures, long surfaceDraws) {
         this.frame = frame;
         this.passes = passes;
         this.draws = draws;
@@ -40,6 +42,18 @@ public final class FrameSnapshot {
         this.featurePasses = featurePasses;
         this.uploads = uploads;
         this.uploadBytes = uploadBytes;
+        this.captures = captures;
+        this.surfaceDraws = surfaceDraws;
+    }
+
+    /** Styled views resolved into their surfaces. */
+    public long captures() {
+        return captures;
+    }
+
+    /** Styled apertures drawn from their surfaces. */
+    public long surfaceDraws() {
+        return surfaceDraws;
     }
 
     /** Writes of per-frame tables to the device the frame made. */

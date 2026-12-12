@@ -33,7 +33,7 @@ import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.messaging.PluginMessageListener;
 
 public final class DemoClientView implements Listener, PluginMessageListener {
-    private static final String CHANNEL = "wormholes:v10";
+    private static final String CHANNEL = "wormholes:v" + ViewStreamLimits.WIRE_VERSION;
     private static final long REQUIRED = ViewStreamCapability.of(ViewStreamCapability.PLATES,
         ViewStreamCapability.MESH_RENDER, ViewStreamCapability.AFFINE_PORTALS);
 

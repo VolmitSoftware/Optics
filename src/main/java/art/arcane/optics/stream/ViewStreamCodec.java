@@ -15,7 +15,8 @@ import java.util.zip.Deflater;
 import java.util.zip.Inflater;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.MirrorCoating;
+import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.shape.ShapeDescriptor;
@@ -388,14 +389,29 @@ public final class ViewStreamCodec {
         }
     }
 
-    private static MirrorCoating readCoating(ViewStreamReader in) throws ViewStreamProtocolException {
-        float reflectance = in.f32();
-        float fresnel = in.f32();
-        int baseRgb = in.i32();
-        if (!MirrorCoating.valid(reflectance, fresnel, baseRgb)) {
-            throw new ViewStreamProtocolException("invalid mirror coating " + reflectance + "/" + fresnel + "/" + Integer.toHexString(baseRgb));
+    private static ApertureCoating readCoating(ViewStreamReader in) throws ViewStreamProtocolException {
+        float opacity = in.f32();
+        float sheen = in.f32();
+        int rgb = in.i32();
+        if (!ApertureCoating.valid(opacity, sheen, rgb)) {
+            throw new ViewStreamProtocolException("invalid aperture coating " + opacity + "/" + sheen + "/" + Integer.toHexString(rgb));
         }
-        return new MirrorCoating(reflectance, fresnel, baseRgb);
+        return new ApertureCoating(opacity, sheen, rgb);
+    }
+
+    private static ViewStyle readStyle(ViewStreamReader in) throws ViewStreamProtocolException {
+        int columns = in.u16();
+        int rows = in.u16();
+        int filter = in.u8();
+        float frameRatio = in.f32();
+        float maxHz = in.f32();
+        int hold = in.u8();
+        float trailHalfLife = in.f32();
+        if (hold > 1 || !ViewStyle.valid(columns, rows, filter, frameRatio, maxHz, hold == 1, trailHalfLife)) {
+            throw new ViewStreamProtocolException("invalid view style " + columns + "x" + rows + "/" + filter + "/" + frameRatio + "/" + maxHz
+                + "/" + hold + "/" + trailHalfLife);
+        }
+        return new ViewStyle(columns, rows, ViewStyle.Filter.values()[filter], frameRatio, maxHz, hold == 1, trailHalfLife);
     }
 
     public static ApertureDescriptor readGeometry(ViewStreamReader in, int depth) throws ViewStreamProtocolException {
@@ -655,9 +671,16 @@ public final class ViewStreamCodec {
                 out.varint(m.portalKey());
                 out.i32(m.geometryRevision());
                 writeGeometry(out, m.geometry(), 0);
-                out.f32(m.coating().reflectance());
-                out.f32(m.coating().fresnel());
-                out.i32(m.coating().baseRgb());
+                out.f32(m.coating().opacity());
+                out.f32(m.coating().sheen());
+                out.i32(m.coating().rgb());
+                out.u16(m.style().gridColumns());
+                out.u16(m.style().gridRows());
+                out.u8(m.style().filter().ordinal());
+                out.f32(m.style().frameRatio());
+                out.f32(m.style().maxHz());
+                out.u8(m.style().hold() ? 1 : 0);
+                out.f32(m.style().trailHalfLife());
             }
             case ViewStreamMessage.PortalDrop m -> out.varint(m.portalKey());
             case ViewStreamMessage.PortalAffine m -> {
@@ -911,7 +934,7 @@ public final class ViewStreamCodec {
                 int portalKey = in.varint();
                 int revision = in.i32();
                 ApertureDescriptor geometry = readGeometry(in, 0);
-                yield new ViewStreamMessage.Portal(portalKey, revision, geometry, readCoating(in));
+                yield new ViewStreamMessage.Portal(portalKey, revision, geometry, readCoating(in), readStyle(in));
             }
             case PORTAL_DROP -> new ViewStreamMessage.PortalDrop(in.varint());
             case MESH_BEGIN -> {
