@@ -112,7 +112,7 @@ final class MeshStreamTest {
         harness.access.meshDistance = 208;
         SessionPortal mirror = harness.access.add(new SessionPortal("native-mirror", 0));
         mirror.mirror = true;
-        mirror.refused = true;
+        mirror.plateless = true;
         harness.handshake(SessionHarness.NATIVE_CAPS & ~ViewStreamCapability.CLIENT_MIRROR.mask());
         for (int tick = 0; tick < 8; tick++) {
             harness.tick();
@@ -123,7 +123,7 @@ final class MeshStreamTest {
         assertEquals(208, portal.geometry().depthBlocks());
         assertEquals(MeshStream.MAX_IN_FLIGHT, harness.sent(ViewStreamMessageType.MESH_SECTION));
         assertTrue(harness.access.plateRequested.isEmpty());
-        assertTrue(harness.access.refusalChecked.isEmpty());
+        assertTrue(harness.access.platelessChecked.isEmpty());
         ViewStreamMessage.MeshSection section = (ViewStreamMessage.MeshSection) harness.last(ViewStreamMessageType.MESH_SECTION);
         assertEquals(ViewStreamInbound.HANDLED, harness.c2s(ViewStreamFixtures.CODEC.encodeC2S(ack(section))));
         harness.tick();
@@ -225,7 +225,7 @@ final class MeshStreamTest {
                 access.meshChanges.markChanged(world, resident.minX(), resident.minY(), resident.minZ());
             }
         }
-        previous.refreshDirt(access.meshChanges);
+        PlateTestFixtures.watch(previous, access.meshChanges);
         int dirtyTick = tick;
         while (!access.meshRequests.contains(clip) && tick < dirtyTick + 12) {
             MeshStream.Ready<String> section = capture(stream, slot, access, eye, tick);

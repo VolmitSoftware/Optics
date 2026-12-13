@@ -16,6 +16,8 @@ final class ViewStreamSlot<B> {
     final boolean standby;
     final UUID childId;
     final UUID contextId;
+    /** How many views this one is seen through: 0 for a root view, its parent's depth plus one for a nested view. */
+    final int depth;
     final ArrayList<ViewStreamSlot<B>> children;
 
     boolean effects;
@@ -49,11 +51,12 @@ final class ViewStreamSlot<B> {
     int windowSequence;
 
     ViewStreamSlot(UUID portalId, int key, boolean standby) {
-        this(portalId, key, standby, null);
+        this(portalId, key, standby, null, 0);
     }
 
-    ViewStreamSlot(UUID portalId, int key, boolean standby, UUID childId) {
+    ViewStreamSlot(UUID portalId, int key, boolean standby, UUID childId, int depth) {
         this.portalId = portalId;
+        this.depth = depth;
         this.key = key;
         this.standby = standby;
         this.childId = childId;
@@ -68,7 +71,7 @@ final class ViewStreamSlot<B> {
     }
 
     ViewStreamSlot<B> successor(int newKey) {
-        ViewStreamSlot<B> next = new ViewStreamSlot<B>(portalId, newKey, standby, childId);
+        ViewStreamSlot<B> next = new ViewStreamSlot<B>(portalId, newKey, standby, childId, depth);
         next.effects = effects;
         next.lastInterestTick = lastInterestTick;
         next.lastEffectTick = lastEffectTick;

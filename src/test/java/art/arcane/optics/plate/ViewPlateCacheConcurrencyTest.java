@@ -44,7 +44,7 @@ final class ViewPlateCacheConcurrencyTest {
     @Test
     void duplicateRequestsDoNotInvokeAnotherFactoryAndCanPromoteThePendingBuild() throws Exception {
         ConcurrentLinkedQueue<ViewPlateBuilder.Job<String, String>> scheduled = new ConcurrentLinkedQueue<>();
-        ViewPlateCache<String, String> cache = new ViewPlateCache<>(1_000_000L, scheduled::add);
+        ViewPlateCache<String, String> cache = new ViewPlateCache<>(null, scheduled::add);
         ViewPlateKey key = new ViewPlateKey(UUID.randomUUID(), "destination", true, 0, 42L);
         ViewPlate<String> result = plate(key, 1L, 400L);
         ViewPlateBuilder.Job<String, String> job = job(result);
@@ -52,7 +52,7 @@ final class ViewPlateCacheConcurrencyTest {
         CountDownLatch resume = new CountDownLatch(1);
         AtomicInteger factories = new AtomicInteger();
         FutureTask<Void> request = new FutureTask<>(() -> {
-            cache.current(key, 1L, 1L, null, false, previous -> {
+            cache.current(key, 1L, 1L, false, previous -> {
                 assertFalse(Thread.holdsLock(cache));
                 factories.incrementAndGet();
                 entered.countDown();
@@ -65,7 +65,7 @@ final class ViewPlateCacheConcurrencyTest {
         try {
             requester.start();
             assertTrue(entered.await(5L, TimeUnit.SECONDS));
-            cache.current(key, 1L, 1L, null, true, previous -> {
+            cache.current(key, 1L, 1L, true, previous -> {
                 factories.incrementAndGet();
                 return job(result);
             });
@@ -87,18 +87,18 @@ final class ViewPlateCacheConcurrencyTest {
     @Test
     void nullAndFailedFactoriesReleaseTheirReservationsAndPropagateFailures() {
         ConcurrentLinkedQueue<ViewPlateBuilder.Job<String, String>> scheduled = new ConcurrentLinkedQueue<>();
-        ViewPlateCache<String, String> cache = new ViewPlateCache<>(1_000_000L, scheduled::add);
+        ViewPlateCache<String, String> cache = new ViewPlateCache<>(null, scheduled::add);
         ViewPlateKey key = new ViewPlateKey(UUID.randomUUID(), "destination", true, 0, 42L);
-        cache.current(key, 1L, 1L, null, false, previous -> null);
+        cache.current(key, 1L, 1L, false, previous -> null);
         IllegalStateException failure = new IllegalStateException("Factory failed");
         assertSame(failure, assertThrows(IllegalStateException.class,
-            () -> cache.current(key, 1L, 1L, null, false, previous -> { throw failure; })));
+            () -> cache.current(key, 1L, 1L, false, previous -> { throw failure; })));
         AssertionError error = new AssertionError("Factory failed");
         assertSame(error, assertThrows(AssertionError.class,
-            () -> cache.current(key, 1L, 1L, null, false, previous -> { throw error; })));
+            () -> cache.current(key, 1L, 1L, false, previous -> { throw error; })));
         ViewPlate<String> result = plate(key, 1L, 400L);
         ViewPlateBuilder.Job<String, String> job = job(result);
-        cache.current(key, 1L, 1L, null, false, previous -> job);
+        cache.current(key, 1L, 1L, false, previous -> job);
         assertEquals(List.of(job), List.copyOf(scheduled));
         assertTrue(cache.isBuilding(job));
         cache.publish(job, result);
@@ -107,15 +107,15 @@ final class ViewPlateCacheConcurrencyTest {
 
     @Test
     void aRetiredFactoryFailureCannotRemoveItsReplacementReservation() {
-        ViewPlateCache<String, String> cache = new ViewPlateCache<>(1_000_000L, job -> { });
+        ViewPlateCache<String, String> cache = new ViewPlateCache<>(null, job -> { });
         ViewPlateKey key = new ViewPlateKey(UUID.randomUUID(), "destination", true, 0, 42L);
         ViewPlate<String> replacement = plate(key, 2L, 600L);
         ViewPlateBuilder.Job<String, String> replacementJob = job(replacement);
         IllegalStateException failure = new IllegalStateException("Retired factory failed");
-        assertSame(failure, assertThrows(IllegalStateException.class, () -> cache.current(key, 1L, 1L, null, false, previous -> {
+        assertSame(failure, assertThrows(IllegalStateException.class, () -> cache.current(key, 1L, 1L, false, previous -> {
             assertFalse(Thread.holdsLock(cache));
             cache.invalidatePortal(key.portalId());
-            cache.current(key, 2L, 2L, null, false, ignored -> replacementJob);
+            cache.current(key, 2L, 2L, false, ignored -> replacementJob);
             throw failure;
         })));
         assertTrue(cache.isBuilding(replacementJob));
@@ -129,7 +129,7 @@ final class ViewPlateCacheConcurrencyTest {
         AtomicReference<ViewPlateCache<String, String>> holder = new AtomicReference<>();
         AtomicInteger requests = new AtomicInteger();
         IllegalStateException failure = new IllegalStateException("Scheduler failed");
-        ViewPlateCache<String, String> cache = new ViewPlateCache<>(1_000_000L, job -> {
+        ViewPlateCache<String, String> cache = new ViewPlateCache<>(null, job -> {
             assertFalse(Thread.holdsLock(holder.get()));
             if (requests.incrementAndGet() == 1) {
                 throw failure;
@@ -140,11 +140,11 @@ final class ViewPlateCacheConcurrencyTest {
         ViewPlate<String> oldPlate = plate(key, 1L, 400L);
         ViewPlateBuilder.Job<String, String> oldJob = job(oldPlate);
         assertSame(failure, assertThrows(IllegalStateException.class,
-            () -> cache.current(key, 1L, 1L, null, false, previous -> oldJob)));
+            () -> cache.current(key, 1L, 1L, false, previous -> oldJob)));
         assertFalse(cache.isBuilding(oldJob));
         ViewPlate<String> replacement = plate(key, 2L, 600L);
         ViewPlateBuilder.Job<String, String> replacementJob = job(replacement);
-        cache.current(key, 2L, 2L, null, false, previous -> replacementJob);
+        cache.current(key, 2L, 2L, false, previous -> replacementJob);
         assertTrue(cache.isBuilding(replacementJob));
         cache.publish(replacementJob, replacement);
         assertSame(replacement, cache.peek(key));
@@ -152,14 +152,14 @@ final class ViewPlateCacheConcurrencyTest {
 
     private static void assertDelayedFactoryRetired(Invalidation invalidation) throws Exception {
         ConcurrentLinkedQueue<ViewPlateBuilder.Job<String, String>> scheduled = new ConcurrentLinkedQueue<>();
-        ViewPlateCache<String, String> cache = new ViewPlateCache<>(1_000_000L, scheduled::add);
+        ViewPlateCache<String, String> cache = new ViewPlateCache<>(null, scheduled::add);
         ViewPlateKey key = new ViewPlateKey(UUID.randomUUID(), "destination", true, 0, 42L);
         ViewPlate<String> oldPlate = plate(key, 1L, 400L);
         ViewPlateBuilder.Job<String, String> oldJob = job(oldPlate);
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch resume = new CountDownLatch(1);
         FutureTask<Void> request = new FutureTask<>(() -> {
-            cache.current(key, 1L, 1L, null, false, previous -> {
+            cache.current(key, 1L, 1L, false, previous -> {
                 assertFalse(Thread.holdsLock(cache));
                 entered.countDown();
                 await(resume);
@@ -178,7 +178,7 @@ final class ViewPlateCacheConcurrencyTest {
             }
             ViewPlate<String> replacement = plate(key, 2L, 600L);
             ViewPlateBuilder.Job<String, String> replacementJob = job(replacement);
-            cache.current(key, 2L, 2L, null, false, previous -> replacementJob);
+            cache.current(key, 2L, 2L, false, previous -> replacementJob);
             cache.publish(replacementJob, replacement);
             resume.countDown();
             request.get(5L, TimeUnit.SECONDS);
@@ -206,12 +206,12 @@ final class ViewPlateCacheConcurrencyTest {
     }
 
     private static void assertReplacementSurvives(Invalidation invalidation) throws Exception {
-        ViewPlateCache<String, String> cache = new ViewPlateCache<>(1_000_000L, job -> { });
+        ViewPlateCache<String, String> cache = new ViewPlateCache<>(null, job -> { });
         PublicationPause identity = new PublicationPause();
         ViewPlateKey key = new ViewPlateKey(UUID.randomUUID(), identity, true, 0, 42L);
         ViewPlate<String> oldPlate = plate(key, 1L, 400L);
         ViewPlateBuilder.Job<String, String> oldJob = job(oldPlate);
-        cache.current(key, 1L, 1L, null, false, previous -> oldJob);
+        cache.current(key, 1L, 1L, false, previous -> oldJob);
         FutureTask<Void> publication = new FutureTask<>(() -> {
             cache.publish(oldJob, oldPlate);
             return null;
@@ -228,7 +228,7 @@ final class ViewPlateCacheConcurrencyTest {
                 case ALL -> cache.clear();
             }
             ViewPlateBuilder.Job<String, String> replacementJob = job(replacement);
-            cache.current(key, 2L, 2L, null, false, previous -> replacementJob);
+            cache.current(key, 2L, 2L, false, previous -> replacementJob);
             cache.publish(replacementJob, replacement);
             return null;
         });

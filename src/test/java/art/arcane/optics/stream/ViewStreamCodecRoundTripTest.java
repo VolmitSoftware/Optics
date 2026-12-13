@@ -59,10 +59,15 @@ final class ViewStreamCodecRoundTripTest {
     @Test
     void malformedMeshControlsThrowProtocolErrors() throws ViewStreamProtocolException {
         ViewStreamMessage.MeshBegin begin = new ViewStreamMessage.MeshBegin(7, 1,
-            new BlockBox(0, 0, 0, 16, 16, 16), 1);
+            new BlockBox(0, 0, 0, 16, 16, 16), 1, 0);
         byte[] badBudget = ViewStreamFixtures.CODEC.encodeS2C(begin, 0, 0);
-        badBudget[badBudget.length - 1] = 0;
+        badBudget[badBudget.length - 2] = 0;
         assertThrows(ViewStreamProtocolException.class, () -> ViewStreamFixtures.CODEC.decodeS2C(badBudget, ViewStreamCapability.ALL));
+        ViewStreamMessage.MeshBegin carried = new ViewStreamMessage.MeshBegin(7, 5, new BlockBox(0, 0, 0, 16, 16, 16), 1, 4);
+        assertEquals(carried, ViewStreamFixtures.CODEC.decodeS2C(ViewStreamFixtures.CODEC.encodeS2C(carried, 0, 0), ViewStreamCapability.ALL).message());
+        byte[] carriedForward = ViewStreamFixtures.CODEC.encodeS2C(carried, 0, 0);
+        carriedForward[carriedForward.length - 1] = 5;
+        assertThrows(ViewStreamProtocolException.class, () -> ViewStreamFixtures.CODEC.decodeS2C(carriedForward, ViewStreamCapability.ALL));
         ViewStreamMessage.MeshSection section = new ViewStreamMessage.MeshSection(7, 1, 0, 0, 0, 1, 0, Brick.empty(0), SectionBiomes.NONE);
         byte[] badIndex = ViewStreamFixtures.CODEC.encodeS2C(section, 0, 0);
         badIndex[badIndex.length - 6] = 1;
@@ -179,7 +184,7 @@ final class ViewStreamCodecRoundTripTest {
     @Test
     void stringsAreCappedAtTwoHundredFiftySixBytes() {
         String tooLong = "x".repeat(ViewStreamLimits.MAX_STRING_BYTES + 1);
-        ViewStreamMessage.Hello hello = new ViewStreamMessage.Hello(1, 1, 0L, ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 1, 0L, tooLong);
+        ViewStreamMessage.Hello hello = new ViewStreamMessage.Hello(1, 1, 0L, ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 0L, tooLong);
         assertThrows(ViewStreamProtocolException.class, () -> ViewStreamFixtures.CODEC.encodeC2S(hello));
     }
 

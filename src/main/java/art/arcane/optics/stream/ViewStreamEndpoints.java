@@ -10,6 +10,7 @@ import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
+import art.arcane.optics.plate.PlateLease;
 import art.arcane.optics.plate.ViewPlate;
 
 public interface ViewStreamEndpoints<O, B> {
@@ -62,6 +63,7 @@ public interface ViewStreamEndpoints<O, B> {
         return null;
     }
 
+    /** Whether the observer's client holds the level {@code context}'s content comes from, so it may build those sections itself. */
     default boolean localMeshWorld(O observer, UUID context) {
         return false;
     }
@@ -72,6 +74,15 @@ public interface ViewStreamEndpoints<O, B> {
 
     default ViewPlate<B> nestedMeshSection(O observer, UUID parent, UUID child, BlockBox clip, int distance) {
         return null;
+    }
+
+    /**
+     * Keeps a section plate the observer's view holds, and every plate that replaces it, until the lease is closed. The
+     * stream takes one lease per held section and closes it when the view lets the section go, so an endpoint whose
+     * plates come from a cache returns that cache's lease.
+     */
+    default PlateLease holdMeshSection(O observer, ViewPlate<B> plate) {
+        return PlateLease.NONE;
     }
 
     /** Where the endpoint's sections can hold content, in the coordinates of its section clips. */
@@ -107,7 +118,11 @@ public interface ViewStreamEndpoints<O, B> {
         return SectionBiomes.NONE;
     }
 
-    boolean refused(O observer, UUID portal);
+    /**
+     * True when this endpoint builds no plate for the portal at all (plates are switched off in its configuration, or
+     * the portal is not one it serves plates for), so a session without mesh rendering leaves it to the vanilla path.
+     */
+    boolean plateless(O observer, UUID portal);
 
     ViewPlate<B> standbyPlate(O observer, UUID portal);
 

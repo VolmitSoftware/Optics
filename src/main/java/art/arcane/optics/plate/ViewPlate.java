@@ -6,8 +6,8 @@ import art.arcane.optics.math.BlockBox;
 
 import java.util.UUID;
 
+import art.arcane.optics.view.WorldChangeFilter;
 import art.arcane.optics.view.WorldChangeTracker;
-import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -17,7 +17,8 @@ import it.unimi.dsi.fastutil.longs.LongSets;
  * Immutable, versioned result of one portal-scoped build. Cells are addressed by local cell key; the
  * grid is frozen after construction and shared read-only between every observer of the portal. Chunks
  * that changed after the build are recorded as dirty so observers sample those cells live until a
- * patched plate replaces this one.
+ * patched plate replaces this one; while the plate is in a cache, the cache's dirt index records them
+ * as they change.
  */
 public final class ViewPlate<B> {
     static final int DIRTY_MARGIN = 2;
@@ -35,9 +36,9 @@ public final class ViewPlate<B> {
     private final int maxChunkZ;
     private final long bytes;
     private final PlateEnvironment environment;
-    private final long builtNanos;
+    private final BlockBox reach;
     private volatile long lastUsedNanos;
-    private volatile long dirtCheckedVersion;
+    private volatile boolean indexed;
     private volatile LongOpenHashSet dirtyChunks;
 
     public ViewPlate(ViewPlateKey key,
@@ -51,6 +52,26 @@ public final class ViewPlate<B> {
                      int maxChunkX,
                      int maxChunkZ,
                      long bytes, PlateEnvironment environment) {
+        this(key, grid, destinationRevision, transformRevision, destinationWorldId, trackerVersion, minChunkX, minChunkZ, maxChunkX, maxChunkZ,
+            bytes, environment, null);
+    }
+
+    /**
+     * @param reach the destination blocks whose block or light changes can alter this plate, or null when any change in
+     *              its chunks or the ring around them can
+     */
+    public ViewPlate(ViewPlateKey key,
+                     PlateGrid<B> grid,
+                     long destinationRevision,
+                     long transformRevision,
+                     UUID destinationWorldId,
+                     long trackerVersion,
+                     int minChunkX,
+                     int minChunkZ,
+                     int maxChunkX,
+                     int maxChunkZ,
+                     long bytes, PlateEnvironment environment, BlockBox reach) {
+        this.reach = reach;
         this.key = key;
         this.grid = grid;
         this.destinationRevision = destinationRevision;
@@ -63,9 +84,6 @@ public final class ViewPlate<B> {
         this.maxChunkZ = maxChunkZ;
         this.bytes = Math.max(BASE_BYTES, bytes) + (environment == null ? 0 : environment.bytes());
         this.environment = environment;
-        this.builtNanos = System.nanoTime();
-        this.lastUsedNanos = builtNanos;
-        this.dirtCheckedVersion = trackerVersion;
     }
 
     public static long predictBytes(BlockBox box) {
@@ -125,10 +143,6 @@ public final class ViewPlate<B> {
         return dirty == null ? LongSets.EMPTY_SET : LongSets.unmodifiable(dirty);
     }
 
-    public boolean builtBefore(long nanos) {
-        return builtNanos - nanos < 0L;
-    }
-
     public boolean collectDirt(WorldChangeTracker tracker, LongCollection out) {
         LongOpenHashSet dirty = dirtyChunks;
         if (dirty != null) {
@@ -137,20 +151,18 @@ public final class ViewPlate<B> {
         return collectTracked(tracker, out);
     }
 
-    public boolean refreshDirt(WorldChangeTracker tracker) {
-        long version = tracker.currentVersion();
-        if (version == dirtCheckedVersion) {
-            return true;
-        }
-        LongArrayList changed = new LongArrayList();
-        if (!collectTracked(tracker, changed)) {
-            return false;
-        }
-        if (!changed.isEmpty()) {
-            markDirty(changed);
-        }
-        dirtCheckedVersion = version;
-        return true;
+    /** Whether a cache's dirt index records this plate's changes as they happen; once out of a cache it no longer does. */
+    public boolean indexed() {
+        return indexed;
+    }
+
+    void indexed(boolean indexed) {
+        this.indexed = indexed;
+    }
+
+    /** Whether changes in the destination can dirty this plate: it was built against a tracker version over real chunks. */
+    boolean tracksChanges() {
+        return destinationWorldId != null && trackerVersion != Long.MIN_VALUE && minChunkX <= maxChunkX;
     }
 
     public LongSet cellKeys() {
@@ -227,12 +239,44 @@ public final class ViewPlate<B> {
         dirtyChunks = merged;
     }
 
-    private boolean collectTracked(WorldChangeTracker tracker, LongCollection out) {
-        if (destinationWorldId == null || trackerVersion == Long.MIN_VALUE || minChunkX > maxChunkX) {
+    synchronized void markDirty(long chunk) {
+        LongOpenHashSet current = dirtyChunks;
+        if (current != null && current.contains(chunk)) {
+            return;
+        }
+        LongOpenHashSet merged = current == null ? new LongOpenHashSet() : new LongOpenHashSet(current);
+        merged.add(chunk);
+        dirtyChunks = merged;
+    }
+
+    boolean collectTracked(WorldChangeTracker tracker, LongCollection out) {
+        if (!tracksChanges()) {
             return true;
         }
-        return tracker.collectDirtySince(destinationWorldId, minChunkX - 1, minChunkZ - 1, maxChunkX + 1, maxChunkZ + 1,
-            trackerVersion, out);
+        if (reach == null) {
+            return tracker.collectDirtySince(destinationWorldId, minChunkX - 1, minChunkZ - 1, maxChunkX + 1, maxChunkZ + 1,
+                trackerVersion, out);
+        }
+        long through = tracker.unaffectedThrough(destinationWorldId, minChunkX - 1, minChunkZ - 1, maxChunkX + 1, maxChunkZ + 1,
+            trackerVersion, new ReachFilter(reach));
+        if (through == WorldChangeTracker.AFFECTED) {
+            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
+                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
+                    out.add(CellKeys.chunkKey(chunkX, chunkZ));
+                }
+            }
+        }
+        return true;
+    }
+
+    /** Whether a block or light change at this destination block can alter the plate. */
+    boolean reaches(int x, int y, int z) {
+        return reach == null || reach.contains(x, y, z);
+    }
+
+    /** Whether a change confined to this destination section can alter the plate. */
+    boolean reachesSection(int sectionX, int sectionY, int sectionZ) {
+        return reach == null || ReachFilter.overlaps(reach, sectionX, sectionY, sectionZ);
     }
 
     static boolean touches(LongSet dirty, int remoteX, int remoteZ) {
@@ -248,6 +292,31 @@ public final class ViewPlate<B> {
             }
         }
         return false;
+    }
+
+    private record ReachFilter(BlockBox reach) implements WorldChangeFilter {
+        @Override
+        public boolean affectsBlock(int x, int y, int z) {
+            return reach.contains(x, y, z);
+        }
+
+        @Override
+        public boolean affectsColumn(int chunkX, int chunkZ) {
+            return true;
+        }
+
+        @Override
+        public boolean affectsSection(int sectionX, int sectionY, int sectionZ) {
+            return overlaps(reach, sectionX, sectionY, sectionZ);
+        }
+
+        static boolean overlaps(BlockBox reach, int sectionX, int sectionY, int sectionZ) {
+            int minX = sectionX << 4;
+            int minY = sectionY << 4;
+            int minZ = sectionZ << 4;
+            return minX <= reach.maxX() && minX + 15 >= reach.minX() && minY <= reach.maxY() && minY + 15 >= reach.minY()
+                && minZ <= reach.maxZ() && minZ + 15 >= reach.minZ();
+        }
     }
 
     public record ChangeRegion(UUID worldId, long version, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) {

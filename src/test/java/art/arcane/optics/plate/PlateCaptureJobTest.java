@@ -386,12 +386,12 @@ final class PlateCaptureJobTest {
         private final List<String> warnings = new ArrayList<String>();
         private final List<ViewPlateKey> built = new ArrayList<ViewPlateKey>();
         private final List<PlateCaptureJob<String, String, String>> submitted = new ArrayList<PlateCaptureJob<String, String, String>>();
-        private final PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(1L << 30, scheduler,
+        private final PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(null, scheduler,
             (message, failure) -> warnings.add(message));
 
         private void submit(PlateCaptureJob<String, String, String> job) {
             submitted.add(job);
-            pipeline.cache().current(job.key(), 0L, 0L, null, job.urgent(), ignored -> job);
+            pipeline.cache().current(job.key(), 0L, 0L, job.urgent(), ignored -> job);
         }
 
         private void tick(int chunkBudget, int urgentChunkBudget) {
@@ -406,7 +406,7 @@ final class PlateCaptureJobTest {
 
         private boolean backedOff(PlateCaptureJob<String, String, String> job) {
             AtomicBoolean offered = new AtomicBoolean();
-            pipeline.cache().current(job.key(), 0L, 0L, null, false, ignored -> {
+            pipeline.cache().current(job.key(), 0L, 0L, false, ignored -> {
                 offered.set(true);
                 return null;
             });

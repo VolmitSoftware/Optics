@@ -643,7 +643,6 @@ public final class ViewStreamCodec {
                 out.i32(m.mcDataVersion());
                 out.i64(m.clientCaps());
                 out.i32(m.maxFrameBytes());
-                out.u16(m.plateMemoryMb());
                 out.i64(m.zeroCopyNonceEcho());
                 out.string(m.brandTag());
             }
@@ -702,6 +701,7 @@ public final class ViewStreamCodec {
                 out.u16(m.bounds().sizeY());
                 out.u16(m.bounds().sizeZ());
                 out.varint(m.maxResidentSections());
+                out.varint(m.carriedFrom());
             }
             case ViewStreamMessage.MeshSection m -> {
                 out.varint(m.portalKey());
@@ -912,7 +912,7 @@ public final class ViewStreamCodec {
     private static ViewStreamMessage.Projection readProjection(ViewStreamReader in, ViewStreamMessageType type, long caps) throws ViewStreamProtocolException {
         return switch (type) {
             case OFFER -> new ViewStreamMessage.Offer(in.u16(), in.i32(), in.i64(), in.i32(), in.i64());
-            case HELLO -> new ViewStreamMessage.Hello(in.u16(), in.i32(), in.i64(), in.i32(), in.u16(), in.i64(), in.string());
+            case HELLO -> new ViewStreamMessage.Hello(in.u16(), in.i32(), in.i64(), in.i32(), in.i64(), in.string());
             case ACCEPT -> new ViewStreamMessage.Accept(in.i32(), in.i64(), in.u8(), in.i32(), in.i64(), in.u8());
             case DECLINE -> {
                 ViewStreamMessage.DeclineReason reason = ViewStreamMessage.DeclineReason.byId(in.u8());
@@ -942,13 +942,14 @@ public final class ViewStreamCodec {
                 int generation = in.i32();
                 BlockBox bounds = new BlockBox(in.i32(), in.i32(), in.i32(), in.u16(), in.u16(), in.u16());
                 int limit = in.varint(Integer.MAX_VALUE);
+                int carriedFrom = in.varint(Integer.MAX_VALUE);
                 if (limit == 0 || bounds.cells() == 0) {
                     throw new ViewStreamProtocolException("mesh view requires nonempty bounds and a resident budget");
                 }
                 try {
-                    yield new ViewStreamMessage.MeshBegin(portalKey, generation, bounds, limit);
+                    yield new ViewStreamMessage.MeshBegin(portalKey, generation, bounds, limit, carriedFrom);
                 } catch (IllegalArgumentException invalid) {
-                    throw new ViewStreamProtocolException("invalid mesh section capacity", invalid);
+                    throw new ViewStreamProtocolException("invalid mesh section capacity or carried generation", invalid);
                 }
             }
             case MESH_SECTION -> {

@@ -159,7 +159,7 @@ public final class DemoStreamScene implements ViewStreamEndpoints<DemoStreamScen
     }
 
     @Override
-    public boolean refused(DemoStreamScene observer, UUID portal) {
+    public boolean plateless(DemoStreamScene observer, UUID portal) {
         return false;
     }
 

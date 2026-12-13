@@ -23,10 +23,10 @@ final class PlatePipelineTest {
     @Test
     void buildsRunToCompletionOnTheComputeExecutorAndPublishOnce() {
         FakeOpticsScheduler<Object, String> scheduler = new FakeOpticsScheduler<Object, String>();
-        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(1L << 30, scheduler, PlatePipelineTest::unexpected);
+        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(null, scheduler, PlatePipelineTest::unexpected);
         Job job = new Job(3);
 
-        assertNull(pipeline.cache().current(job.key(), 1L, 2L, null, false, ignored -> job));
+        assertNull(pipeline.cache().current(job.key(), 1L, 2L, false, ignored -> job));
         assertEquals(1, scheduler.pendingCompute());
         assertEquals(0, job.steps.get(), "nothing builds until the compute executor runs the task");
         assertTrue(pipeline.cache().isBuilding(job));
@@ -37,7 +37,7 @@ final class PlatePipelineTest {
         assertFalse(pipeline.cache().isBuilding(job));
         ViewPlate<String> plate = pipeline.cache().peek(job.key());
         assertNotNull(plate);
-        assertSame(plate, pipeline.cache().current(job.key(), 1L, 2L, null, false, ignored -> new Job(1)));
+        assertSame(plate, pipeline.cache().current(job.key(), 1L, 2L, false, ignored -> new Job(1)));
         assertEquals(0, scheduler.pendingCompute(), "a published plate is not rebuilt");
         assertEquals(1L, pipeline.cache().buildsCompleted());
     }
@@ -45,16 +45,16 @@ final class PlatePipelineTest {
     @Test
     void aRejectedBuildFailsAndBacksTheKeyOff() {
         FakeOpticsScheduler<Object, String> scheduler = new FakeOpticsScheduler<Object, String>();
-        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(1L << 30, scheduler, PlatePipelineTest::unexpected);
+        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(null, scheduler, PlatePipelineTest::unexpected);
         scheduler.reject(true);
         Job job = new Job(1);
         AtomicInteger offered = new AtomicInteger();
 
-        pipeline.cache().current(job.key(), 1L, 2L, null, false, ignored -> {
+        pipeline.cache().current(job.key(), 1L, 2L, false, ignored -> {
             offered.incrementAndGet();
             return job;
         });
-        pipeline.cache().current(job.key(), 1L, 2L, null, false, ignored -> {
+        pipeline.cache().current(job.key(), 1L, 2L, false, ignored -> {
             offered.incrementAndGet();
             return new Job(1);
         });
@@ -69,11 +69,11 @@ final class PlatePipelineTest {
     void aBuildThatThrowsFailsWithAWarning() {
         FakeOpticsScheduler<Object, String> scheduler = new FakeOpticsScheduler<Object, String>();
         List<String> warnings = new ArrayList<String>();
-        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(1L << 30, scheduler,
+        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(null, scheduler,
             (message, failure) -> warnings.add(message));
         Job job = new Job(-1);
 
-        pipeline.cache().current(job.key(), 1L, 2L, null, false, ignored -> job);
+        pipeline.cache().current(job.key(), 1L, 2L, false, ignored -> job);
         scheduler.runCompute();
 
         assertEquals(List.of("build failed for portal " + job.key().portalId()), warnings);
@@ -85,10 +85,10 @@ final class PlatePipelineTest {
     void buildsRunOnARealComputePoolOffTheCallingThread() throws InterruptedException {
         PlateWorkers workers = new PlateWorkers("Pipeline-Test-", 1);
         FakeOpticsScheduler<Object, String> scheduler = new FakeOpticsScheduler<Object, String>(workers);
-        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(1L << 30, scheduler, PlatePipelineTest::unexpected);
+        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(null, scheduler, PlatePipelineTest::unexpected);
         Job job = new Job(2);
         try {
-            pipeline.cache().current(job.key(), 1L, 2L, null, false, ignored -> job);
+            pipeline.cache().current(job.key(), 1L, 2L, false, ignored -> job);
             assertTrue(job.done.await(5L, TimeUnit.SECONDS), "the pool must finish the build");
             assertTrue(job.threads.get(0).startsWith("Pipeline-Test-"), job.threads.get(0));
         } finally {
@@ -99,12 +99,12 @@ final class PlatePipelineTest {
     @Test
     void clearEmptiesTheCacheAndForgetsInFlightBuilds() {
         FakeOpticsScheduler<Object, String> scheduler = new FakeOpticsScheduler<Object, String>();
-        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(1L << 30, scheduler, PlatePipelineTest::unexpected);
+        PlatePipeline<String, String> pipeline = new PlatePipeline<String, String>(null, scheduler, PlatePipelineTest::unexpected);
         Job published = new Job(1);
         Job inFlight = new Job(1);
-        pipeline.cache().current(published.key(), 1L, 2L, null, false, ignored -> published);
+        pipeline.cache().current(published.key(), 1L, 2L, false, ignored -> published);
         scheduler.runCompute();
-        pipeline.cache().current(inFlight.key(), 1L, 2L, null, false, ignored -> inFlight);
+        pipeline.cache().current(inFlight.key(), 1L, 2L, false, ignored -> inFlight);
 
         pipeline.clear();
         scheduler.runCompute();

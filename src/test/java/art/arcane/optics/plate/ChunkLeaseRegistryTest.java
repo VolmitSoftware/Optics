@@ -3,12 +3,16 @@ package art.arcane.optics.plate;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Queue;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
@@ -16,6 +20,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
+import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.spi.OpticsScheduler;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +33,26 @@ class ChunkLeaseRegistryTest {
     private static final TestWorld WORLD = new TestWorld(WORLD_ID, "initial");
 
     @Test
+    void retainingSeveralChunksAtOnceGivesEachChunkItsOwnLease() {
+        ManualPlatform platform = new ManualPlatform();
+        ChunkLeaseRegistry<TestWorld> registry = registry(platform);
+
+        ChunkLease[] leases = registry.retain(WORLD, WORLD_ID, new long[] {CellKeys.chunkKey(4, -7), CellKeys.chunkKey(-3, 2)});
+
+        assertEquals(2, leases.length);
+        assertTrue(leases[0].ready().join());
+        assertTrue(leases[1].ready().join());
+        assertFalse(leases[0].ownerToken().equals(leases[1].ownerToken()));
+        assertEquals(2, platform.addCalls);
+
+        leases[0].close();
+        platform.scheduled.poll().run();
+
+        assertEquals(1, platform.removeCalls);
+        assertTrue(leases[1].isValid());
+    }
+
+    @Test
     void addFalseMeansExistingPluginTicketIsReady() {
         ManualPlatform platform = new ManualPlatform();
         platform.addResults.offer(CompletableFuture.completedFuture(false));
@@ -37,6 +62,30 @@ class ChunkLeaseRegistryTest {
 
         assertTrue(lease.ready().join());
         assertEquals(1, platform.addCalls);
+    }
+
+    @Test
+    void leasesRetainedFromSeveralThreadsHaveDistinctOwners() throws Exception {
+        ManualPlatform platform = new ManualPlatform();
+        ChunkLeaseRegistry<TestWorld> registry = registry(platform);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        Set<UUID> owners = ConcurrentHashMap.newKeySet();
+        try {
+            List<Future<?>> retains = new ArrayList<>();
+            for (int thread = 0; thread < 2; thread++) {
+                retains.add(executor.submit(() -> {
+                    for (int index = 0; index < 500; index++) {
+                        owners.add(registry.retain(WORLD, WORLD_ID, 0, 0).ownerToken());
+                    }
+                }));
+            }
+            for (Future<?> retain : retains) {
+                retain.get(10, TimeUnit.SECONDS);
+            }
+        } finally {
+            executor.shutdownNow();
+        }
+        assertEquals(1000, owners.size());
     }
 
     @Test

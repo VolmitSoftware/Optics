@@ -341,36 +341,36 @@ final class ViewStreamSessionStreamTest {
     }
 
     @Test
-    void refusedPlatesAndUnrepresentableGeometryStayVanilla() throws ViewStreamProtocolException {
+    void platelessPortalsAndUnrepresentableGeometryStayVanilla() throws ViewStreamProtocolException {
         SessionHarness harness = new SessionHarness(SessionHarness.options(true, 8));
         SessionWorld world = new SessionWorld(6L);
-        SessionPortal refused = harness.access.add(new SessionPortal("refused", 0));
+        SessionPortal plateless = harness.access.add(new SessionPortal("plateless", 0));
         SessionPortal irregular = harness.access.add(new SessionPortal("irregular", 8));
         SessionPortal normal = harness.access.add(new SessionPortal("normal", 16));
-        refused.refused = true;
+        plateless.plateless = true;
         irregular.geometryAvailable = false;
         irregular.plate = irregular.build(world);
         normal.plate = normal.build(world);
         harness.handshake(SessionHarness.CLIENT_CAPS);
         harness.tick();
-        assertFalse(harness.session.owns(refused.id));
+        assertFalse(harness.session.owns(plateless.id));
         assertFalse(harness.session.owns(irregular.id));
         assertTrue(harness.session.owns(normal.id));
         assertEquals(1, harness.client.portals.size());
         assertEquals(List.of("release " + normal.id), releases(harness));
 
-        refused.refused = false;
-        refused.plate = refused.build(world);
+        plateless.plateless = false;
+        plateless.plate = plateless.build(world);
         harness.tick();
-        assertTrue(harness.session.owns(refused.id));
+        assertTrue(harness.session.owns(plateless.id));
         assertEquals(2, harness.client.portals.size());
         harness.tick();
         assertFalse(harness.session.owns(irregular.id), "a rejected geometry stays vanilla while the portal stays interesting");
 
         normal.plate = null;
-        normal.refused = true;
+        normal.plateless = true;
         harness.tick();
-        assertFalse(harness.session.owns(normal.id), "a plate refused later hands the portal back to the vanilla path");
+        assertFalse(harness.session.owns(normal.id), "plates switched off later hand the portal back to the vanilla path");
         assertEquals(1, harness.sent(ViewStreamMessageType.PORTAL_DROP));
     }
 

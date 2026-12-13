@@ -20,7 +20,7 @@ final class ViewStreamHandshakeTest {
 
     private static ViewStreamMessage.Hello hello(ViewStreamMessage.Offer offer, long nonceFound, String brand) {
         return ViewStreamHandshake.clientHello(offer, DATA_VERSION, ViewStreamCapability.of(ViewStreamCapability.PLATES,
-            ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.ZERO_COPY, ViewStreamCapability.VIEW_STATS), 256 * 1024, 256, nonceFound, brand);
+            ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.ZERO_COPY, ViewStreamCapability.VIEW_STATS), 256 * 1024, nonceFound, brand);
     }
 
     @Test
@@ -84,13 +84,13 @@ final class ViewStreamHandshakeTest {
     void mismatchesAndPolicyProduceTheRightDecline() {
         ViewStreamHandshake wire = handshake(true, 0L);
         ViewStreamMessage.Offer offer = wire.offer(0L);
-        ViewStreamMessage.Hello badWire = new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION + 1, DATA_VERSION, ViewStreamCapability.ALL, 1, 1, 0L, "fabric");
+        ViewStreamMessage.Hello badWire = new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION + 1, DATA_VERSION, ViewStreamCapability.ALL, 1, 0L, "fabric");
         assertEquals(ViewStreamMessage.DeclineReason.WIRE_MISMATCH, ((ViewStreamMessage.Decline) wire.onHello(badWire, 1L, true).reply()).reason());
         assertEquals(ViewStreamHandshake.State.DECLINED, wire.state());
 
         ViewStreamHandshake data = handshake(true, 0L);
         data.offer(0L);
-        ViewStreamMessage.Hello badData = new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION, DATA_VERSION + 1, ViewStreamCapability.ALL, 1, 1, 0L, "fabric");
+        ViewStreamMessage.Hello badData = new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION, DATA_VERSION + 1, ViewStreamCapability.ALL, 1, 0L, "fabric");
         ViewStreamHandshake.Result crossVersion = data.onHello(badData, 1L, true);
         assertTrue(crossVersion.accepted());
         long crossVersionCaps = ((ViewStreamMessage.Accept) crossVersion.reply()).caps();

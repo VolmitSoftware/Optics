@@ -24,7 +24,7 @@ final class SessionPortal {
     final int offsetX;
     volatile ViewPlate<String> plate;
     volatile ViewPlate<String> standby;
-    volatile boolean refused;
+    volatile boolean plateless;
     volatile boolean geometryAvailable = true;
     volatile long geometryRevision = 1L;
     volatile boolean mirror;

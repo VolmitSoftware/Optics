@@ -41,7 +41,7 @@ public sealed interface ViewStreamMessage {
         }
     }
 
-    record Hello(int wire, int mcDataVersion, long clientCaps, int maxFrameBytes, int plateMemoryMb, long zeroCopyNonceEcho,
+    record Hello(int wire, int mcDataVersion, long clientCaps, int maxFrameBytes, long zeroCopyNonceEcho,
                  String brandTag) implements Projection {
         public Hello {
             Objects.requireNonNull(brandTag, "brandTag");
@@ -128,9 +128,16 @@ public sealed interface ViewStreamMessage {
         }
     }
 
-    record MeshBegin(int portalKey, int generation, BlockBox bounds, int maxResidentSections) implements Projection {
+    /**
+     * Starts a mesh generation. A nonzero {@code carriedFrom} names the generation it continues: the sections of that
+     * generation which lie inside the new bounds stay held at their revisions, and only the others are dropped.
+     */
+    record MeshBegin(int portalKey, int generation, BlockBox bounds, int maxResidentSections, int carriedFrom) implements Projection {
         public MeshBegin {
             Objects.requireNonNull(bounds, "bounds");
+            if (carriedFrom < 0 || carriedFrom != 0 && carriedFrom >= generation) {
+                throw new IllegalArgumentException("carried generation " + carriedFrom + " for generation " + generation);
+            }
             if (bounds.cells() == 0 || bounds.sizeX() > 65535 || bounds.sizeY() > 65535 || bounds.sizeZ() > 65535) {
                 throw new IllegalArgumentException("mesh bounds " + bounds);
             }

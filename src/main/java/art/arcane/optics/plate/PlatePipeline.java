@@ -7,6 +7,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.function.BiConsumer;
 
 import art.arcane.optics.spi.OpticsScheduler;
+import art.arcane.optics.view.WorldChangeTracker;
 
 public final class PlatePipeline<B, W> {
     static final int ASYNC_CELLS_PER_STEP = 8192;
@@ -17,12 +18,12 @@ public final class PlatePipeline<B, W> {
     private final ArrayDeque<PlateCaptureJob<B, W, ?>> active;
     private final ViewPlateCache<B, W> cache;
 
-    public PlatePipeline(long maxBytes, OpticsScheduler<?, W> scheduler, BiConsumer<String, Throwable> warnings) {
+    public PlatePipeline(WorldChangeTracker tracker, OpticsScheduler<?, W> scheduler, BiConsumer<String, Throwable> warnings) {
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.warnings = Objects.requireNonNull(warnings, "warnings");
         this.submitted = new ConcurrentLinkedQueue<PlateCaptureJob<B, W, ?>>();
         this.active = new ArrayDeque<PlateCaptureJob<B, W, ?>>();
-        this.cache = new ViewPlateCache<B, W>(maxBytes, this::schedule);
+        this.cache = new ViewPlateCache<B, W>(tracker, this::schedule);
     }
 
     public ViewPlateCache<B, W> cache() {

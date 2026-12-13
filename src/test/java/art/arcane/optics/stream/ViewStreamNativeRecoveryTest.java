@@ -4,6 +4,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayDeque;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -47,6 +48,49 @@ final class ViewStreamNativeRecoveryTest {
         }
         assertEquals(1, harness.client.portals.size());
         assertEquals(0, harness.sent(ViewStreamMessageType.PLATE_BEGIN));
+    }
+
+    @Test
+    void unavailableEnvironmentRefusesWithoutAttachingAndTheViewReturnsOnceItClears() throws ViewStreamProtocolException {
+        SessionHarness harness = nativeSession();
+        SessionPortal portal = harness.access.portals.values().iterator().next();
+        harness.tick();
+        assertEquals(1, harness.client.portals.size());
+        boolean[] unavailable = {true};
+        int[] polls = new int[1];
+        harness.scene = new ViewStreamScene<String>() {
+            @Override
+            public ViewStreamMessage.Extension effects(String observer, UUID endpoint, int key, long tick, boolean full) {
+                return null;
+            }
+
+            @Override
+            public ViewStreamMessage.Atmosphere atmosphere(String observer, UUID endpoint, int key, long tick, boolean full) {
+                return null;
+            }
+
+            @Override
+            public boolean environmentUnavailable(String observer, UUID parent, UUID endpoint, long tick) {
+                polls[0]++;
+                return unavailable[0];
+            }
+        };
+        harness.tick();
+        assertTrue(harness.client.portals.isEmpty());
+        int attaches = harness.sent(ViewStreamMessageType.PORTAL);
+        int pollsBefore = polls[0];
+        for (int tick = 0; tick < ViewStreamSession.NATIVE_RETRY_TICKS * 10; tick++) {
+            harness.tick();
+            assertTrue(harness.session.owns(portal.id));
+        }
+        assertEquals(attaches, harness.sent(ViewStreamMessageType.PORTAL), "refused view was attached while its environment was unavailable");
+        assertTrue(polls[0] - pollsBefore >= 9, "environment was polled " + (polls[0] - pollsBefore) + " times");
+        unavailable[0] = false;
+        for (int tick = 0; tick <= ViewStreamSession.NATIVE_RETRY_TICKS && harness.client.portals.isEmpty(); tick++) {
+            harness.tick();
+        }
+        assertEquals(1, harness.client.portals.size());
+        assertTrue(harness.warnings.isEmpty(), harness.warnings.toString());
     }
 
     @Test

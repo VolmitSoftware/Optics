@@ -258,6 +258,19 @@ public record ApertureDescriptor(int originX,
             - (normal.x() + normal.y() + normal.z()) * planeCoordinate();
     }
 
+    /** Fraction along the segment from the served side, or positive infinity when it misses the opening. */
+    public double crossingFraction(Vec3d from, Vec3d to) {
+        double side = frontSide ? 1.0D : -1.0D;
+        double before = signedDistance(from.x(), from.y(), from.z()) * side;
+        double after = signedDistance(to.x(), to.y(), to.z()) * side;
+        if (!(before > 0.0D && after <= 0.0D)) {
+            return Double.POSITIVE_INFINITY;
+        }
+        double fraction = before / (before - after);
+        Vec3d hit = from.lerp(to, fraction);
+        return containsPoint(hit.x(), hit.y(), hit.z()) ? fraction : Double.POSITIVE_INFINITY;
+    }
+
     public int frameQuarterTurns() {
         return quarterTurns & 3;
     }
@@ -341,14 +354,19 @@ public record ApertureDescriptor(int originX,
     }
 
     public boolean sameSurface(ApertureDescriptor that) {
-        return sameSurface(that, false);
+        return sameSurface(that, false, false);
     }
 
     public boolean sameContentSurface(ApertureDescriptor that) {
-        return sameSurface(that, true);
+        return sameSurface(that, true, false);
     }
 
-    private boolean sameSurface(ApertureDescriptor that, boolean ignoreSide) {
+    /** The same surface seen to another depth: equal in everything but {@link #depthBlocks()}. */
+    public boolean sameSurfaceExceptDepth(ApertureDescriptor that) {
+        return sameSurface(that, false, true);
+    }
+
+    private boolean sameSurface(ApertureDescriptor that, boolean ignoreSide, boolean ignoreDepth) {
         if (this == that) {
             return true;
         }
@@ -362,7 +380,7 @@ public record ApertureDescriptor(int originX,
             && Float.floatToIntBits(nearPlanePadding) == Float.floatToIntBits(that.nearPlanePadding)
             && Float.floatToIntBits(aperturePadding) == Float.floatToIntBits(that.aperturePadding)
             && Float.floatToIntBits(frustumCullingRatio) == Float.floatToIntBits(that.frustumCullingRatio)
-            && depthBlocks == that.depthBlocks && recursionDepth == that.recursionDepth
+            && (ignoreDepth || depthBlocks == that.depthBlocks) && recursionDepth == that.recursionDepth
             && blackoutPolicy == that.blackoutPolicy && blackoutState == that.blackoutState && maskAirPolicy == that.maskAirPolicy
             && lightingPolicy == that.lightingPolicy && fidelityFlags == that.fidelityFlags && kind == that.kind
             && Double.doubleToLongBits(planeOffset) == Double.doubleToLongBits(that.planeOffset)

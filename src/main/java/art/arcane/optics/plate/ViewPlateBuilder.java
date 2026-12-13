@@ -34,6 +34,11 @@ import art.arcane.optics.math.Vec3d;
  */
 public final class ViewPlateBuilder {
     private static final int BURIED_PROBE_MARGIN = 2;
+    /**
+     * How far past its section a block change can alter a section plate: a section samples blocks and light inside its
+     * own box only, and one block more covers the neighbours its faces are culled against.
+     */
+    private static final int SECTION_REACH_MARGIN = 1;
 
     private ViewPlateBuilder() {
     }
@@ -475,17 +480,19 @@ public final class ViewPlateBuilder {
         private void finish() {
             done = true;
             UUID worldId = view.worldId();
+            BlockBox reach = null;
             if (section != null) {
                 BlockBox metadata = geometry.remoteBox(section, SectionBiomes.PADDING);
                 noteChunk(metadata.minX() >> 4, metadata.minZ() >> 4);
                 noteChunk((metadata.minX() + metadata.sizeX() - 1) >> 4, (metadata.minZ() + metadata.sizeZ() - 1) >> 4);
+                reach = geometry.remoteBox(section, SECTION_REACH_MARGIN);
             }
             boolean sampled = minChunkX != Integer.MAX_VALUE;
             PlateGrid<B> built = grid.finish();
             result = new ViewPlate<B>(request.key(), built, request.destinationRevision(), request.transformRevision(),
                 worldId, request.trackerVersion(),
                 sampled ? minChunkX : 0, sampled ? minChunkZ : 0, sampled ? maxChunkX : -1, sampled ? maxChunkZ : -1,
-                ViewPlate.estimateBytes(built), environment);
+                ViewPlate.estimateBytes(built), environment, reach);
         }
 
         private static boolean scanContinues(int coordinate, int end, int step) {

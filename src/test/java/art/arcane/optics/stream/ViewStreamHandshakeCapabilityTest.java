@@ -91,7 +91,7 @@ final class ViewStreamHandshakeCapabilityTest {
         ViewStreamHandshake handshake = new ViewStreamHandshake(policy, CODEC, 0L, () -> 1, () -> 1L);
         ViewStreamMessage.Offer offer = handshake.offer(0L);
         ViewStreamMessage.Hello hello = ViewStreamHandshake.clientHello(offer, 4325, clientCaps, ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES,
-            256, 0L, "fabric");
+            0L, "fabric");
         ViewStreamHandshake.Result result = handshake.onHello(hello, 1L, true);
         assertTrue(result.accepted());
         return ((ViewStreamMessage.Accept) result.reply()).caps();

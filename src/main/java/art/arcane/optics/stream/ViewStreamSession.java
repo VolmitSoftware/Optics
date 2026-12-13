@@ -476,6 +476,7 @@ public final class ViewStreamSession<O, B> {
             handshakeLock.notifyAll();
         }
         inbox.clear();
+        mesh.clear();
     }
 
     void drain() {
@@ -713,7 +714,7 @@ public final class ViewStreamSession<O, B> {
             reject(portal);
             return null;
         }
-        return meshEnabled() || clientMirror(geometry) || !portals.refused(player, portal) ? geometry : null;
+        return meshEnabled() || clientMirror(geometry) || !portals.plateless(player, portal) ? geometry : null;
     }
 
     /** Reads the endpoint's coating and view style, each folded to its none value when it changes nothing; true when either changed. */
@@ -854,7 +855,7 @@ public final class ViewStreamSession<O, B> {
         if (!meshEnabled() && !clientMirror(slot.baseGeometry)) {
             ViewPlate<B> plate = portals.plate(player, slot.portalId, slot.observedPlate == null);
             if (plate == null) {
-                if (portals.refused(player, slot.portalId)) {
+                if (portals.plateless(player, slot.portalId)) {
                     return Refresh.DETACH;
                 }
             } else if (plate != slot.observedPlate) {
@@ -874,7 +875,7 @@ public final class ViewStreamSession<O, B> {
         if (!meshEnabled()) {
             changed |= refreshStandby(slot, portals, options);
         } else {
-            if (platform.scene().environmentUnavailable(player, null, slot.portalId)) {
+            if (platform.scene().environmentUnavailable(player, null, slot.portalId, serverTick)) {
                 mesh.remove(slot.key);
                 return Refresh.REJECT;
             }
@@ -1034,7 +1035,7 @@ public final class ViewStreamSession<O, B> {
                     continue;
                 }
                 if (child == null) {
-                    child = new ViewStreamSlot<B>(slot.portalId, nextPortalKey++, false, childId);
+                    child = new ViewStreamSlot<B>(slot.portalId, nextPortalKey++, false, childId, slot.depth + 1);
                     slot.children.add(child);
                     inbox.add(new Attach<B>(child));
                 }
@@ -1088,7 +1089,7 @@ public final class ViewStreamSession<O, B> {
             ViewStreamSlot<B> child = slot.child(childId);
             boolean created = child == null;
             if (created) {
-                child = new ViewStreamSlot<>(slot.contextId, nextPortalKey++, false, childId);
+                child = new ViewStreamSlot<>(slot.contextId, nextPortalKey++, false, childId, slot.depth + 1);
                 child.needFullEntities = true;
                 child.needFullScene = true;
             }
@@ -1144,7 +1145,7 @@ public final class ViewStreamSession<O, B> {
                 flags |= NESTED_GEOMETRY;
             }
             flags |= descendants;
-            if (platform.scene().environmentUnavailable(player, slot.contextId, childId)) {
+            if (platform.scene().environmentUnavailable(player, slot.contextId, childId, serverTick)) {
                 child.failed = true;
                 mesh.remove(child.key);
                 flags |= NESTED_PLATE;

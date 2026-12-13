@@ -66,7 +66,7 @@ final class ViewStreamFixtures {
         out.add(new Vector("ack", new ViewStreamMessage.Ack(13, 400, 12345), ViewStreamCapability.NONE, 0, 0));
         out.add(new Vector("view_stats", new ViewStreamMessage.ViewStats(500, 3, 250000, 2, 640, 1900, 96), ViewStreamCapability.NONE, 0, 0));
         out.add(new Vector("plate_refused", new ViewStreamMessage.PlateRefused(7, 3), ViewStreamCapability.NONE, 0, 0));
-        out.add(new Vector("mesh_begin", new ViewStreamMessage.MeshBegin(7, 12, new BlockBox(-512, -64, -512, 1024, 512, 512), 1024), ViewStreamCapability.ALL, 14, 0));
+        out.add(new Vector("mesh_begin", new ViewStreamMessage.MeshBegin(7, 12, new BlockBox(-512, -64, -512, 1024, 512, 512), 1024, 0), ViewStreamCapability.ALL, 14, 0));
         out.add(new Vector("mesh_section", new ViewStreamMessage.MeshSection(7, 12, -32, 4, -10, 1, 3, litBrick(0), new SectionBiomes(List.of("minecraft:plains"), new byte[0])), ViewStreamCapability.ALL, 15, 0));
         out.add(new Vector("mesh_section_custom_biome", new ViewStreamMessage.MeshSection(7, 12, -32, 4, -10, 1, 3,
             litBrick(0), new SectionBiomes(List.of("iris:biomes/test"), new byte[0], Map.of("iris:biomes/test",
@@ -127,7 +127,7 @@ final class ViewStreamFixtures {
         return new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION, 4325,
             ViewStreamCapability.of(ViewStreamCapability.PLATES, ViewStreamCapability.BRICK_CACHE, ViewStreamCapability.DEST_LIGHT,
                 ViewStreamCapability.ENTITY_FRAMES, ViewStreamCapability.VIEW_STATS),
-            ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 256, 0x1122334455667788L, "fabric");
+            ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 0x1122334455667788L, "fabric");
     }
 
     static ViewStreamMessage.Accept accept() {

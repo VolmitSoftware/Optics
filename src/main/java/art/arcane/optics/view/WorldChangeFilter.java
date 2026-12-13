@@ -4,4 +4,8 @@ public interface WorldChangeFilter {
     boolean affectsBlock(int x, int y, int z);
 
     boolean affectsColumn(int chunkX, int chunkZ);
+
+    default boolean affectsSection(int sectionX, int sectionY, int sectionZ) {
+        return affectsColumn(sectionX, sectionZ);
+    }
 }

@@ -62,7 +62,7 @@ final class SectionBiomesTest {
 
     @Test
     void fullGeometricCountCanExceedUnsignedShort() throws ViewStreamProtocolException {
-        ViewStreamMessage.MeshBegin begin = new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-512, -512, 0, 1025, 1025, 512), 135200);
+        ViewStreamMessage.MeshBegin begin = new ViewStreamMessage.MeshBegin(1, 2, new BlockBox(-512, -512, 0, 1025, 1025, 512), 135200, 0);
         assertEquals(begin, ViewStreamFixtures.CODEC.decodeS2C(ViewStreamFixtures.CODEC.encodeS2C(begin, 1, 0), ViewStreamCapability.ALL).message());
     }
 

@@ -20,6 +20,23 @@ final class ApertureDescriptorShapeTest {
     private static final ShapeDescriptor CIRCLE = ShapeDescriptor.of(Shapes.circle(1.0D), FitMode.CONTAIN);
 
     @Test
+    void crossingUsesTheFirstPointInsideTheServedOpening() {
+        for (Frame frame : ShapedApertures.frames()) {
+            ApertureDescriptor geometry = ShapedApertures.descriptor(frame, 7, 7, CIRCLE);
+            AperturePolygon polygon = AperturePolygon.from(geometry);
+            Face face = frame.getNormal();
+            Vec3d normal = new Vec3d(face.x(), face.y(), face.z());
+            Vec3d center = polygon.point(3.5D, 3.5D);
+            Vec3d corner = polygon.point(0.1D, 0.1D);
+            assertEquals(0.25D, geometry.crossingFraction(center.add(normal), center.subtract(normal.multiply(3))));
+            assertEquals(1.0D, geometry.crossingFraction(center.add(normal), center));
+            assertEquals(Double.POSITIVE_INFINITY, geometry.crossingFraction(center, center.subtract(normal)));
+            assertEquals(Double.POSITIVE_INFINITY, geometry.crossingFraction(center.subtract(normal), center.add(normal)));
+            assertEquals(Double.POSITIVE_INFINITY, geometry.crossingFraction(corner.add(normal), corner.subtract(normal)));
+        }
+    }
+
+    @Test
     void containsPointRejectsCornersOutsideTheShapeOnEveryFacing() {
         for (Frame frame : ShapedApertures.frames()) {
             ApertureDescriptor geometry = ShapedApertures.descriptor(frame, 7, 7, CIRCLE);

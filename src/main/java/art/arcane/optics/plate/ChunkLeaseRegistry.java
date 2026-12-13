@@ -12,7 +12,10 @@ import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 
+import art.arcane.optics.math.CellKeys;
 import art.arcane.optics.spi.OpticsScheduler;
 
 public final class ChunkLeaseRegistry<W> {
@@ -23,6 +26,8 @@ public final class ChunkLeaseRegistry<W> {
     private final Map<ChunkKey, LeaseRecord> records;
     private final Map<UUID, LeaseRecord> ownerRecords;
     private final Map<UUID, Long> worldEpochs;
+    private final AtomicLong owners = new AtomicLong();
+    private final Consumer<ChunkLease> releaser;
     private boolean accepting;
 
     public ChunkLeaseRegistry(ChunkLeasePlatform<W> platform, OpticsScheduler<?, W> scheduler, Options options) {
@@ -30,6 +35,7 @@ public final class ChunkLeaseRegistry<W> {
         this.scheduler = Objects.requireNonNull(scheduler);
         this.options = Objects.requireNonNull(options);
         this.owner = new SerializedOwner();
+        this.releaser = released -> owner.execute(() -> release(released));
         this.records = new HashMap<>();
         this.ownerRecords = new HashMap<>();
         this.worldEpochs = new HashMap<>();
@@ -39,9 +45,25 @@ public final class ChunkLeaseRegistry<W> {
     public ChunkLease retain(W world, UUID worldId, int chunkX, int chunkZ) {
         Objects.requireNonNull(world);
         Objects.requireNonNull(worldId);
-        ChunkLease lease = new ChunkLease(UUID.randomUUID(), released -> owner.execute(() -> release(released)));
+        ChunkLease lease = new ChunkLease(new UUID(0L, owners.incrementAndGet()), releaser);
         owner.execute(() -> retain(world, worldId, chunkX, chunkZ, lease));
         return lease;
+    }
+
+    /** Retains every chunk of {@code chunkKeys} ({@link CellKeys#chunkKey}) in one serialized step, one lease per chunk. */
+    public ChunkLease[] retain(W world, UUID worldId, long[] chunkKeys) {
+        Objects.requireNonNull(world);
+        Objects.requireNonNull(worldId);
+        ChunkLease[] leases = new ChunkLease[chunkKeys.length];
+        for (int index = 0; index < leases.length; index++) {
+            leases[index] = new ChunkLease(new UUID(0L, owners.incrementAndGet()), releaser);
+        }
+        owner.execute(() -> {
+            for (int index = 0; index < leases.length; index++) {
+                retain(world, worldId, CellKeys.chunkX(chunkKeys[index]), CellKeys.chunkZ(chunkKeys[index]), leases[index]);
+            }
+        });
+        return leases;
     }
 
     public void worldUnloaded(UUID worldId) {

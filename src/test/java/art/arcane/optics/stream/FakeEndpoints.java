@@ -17,7 +17,10 @@ import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.plate.ViewPlateKey;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.ApertureCoating;
+import art.arcane.optics.plate.PlateLease;
 import art.arcane.optics.plate.ViewPlate;
+import art.arcane.optics.plate.ViewPlateBuilder;
+import art.arcane.optics.plate.ViewPlateCache;
 
 final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     final Map<UUID, SessionPortal> portals = new LinkedHashMap<UUID, SessionPortal>();
@@ -27,7 +30,7 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     final List<UUID> effects = new ArrayList<UUID>();
     final Set<UUID> plateRequested = new HashSet<UUID>();
     final List<UUID> urgentRequests = new ArrayList<UUID>();
-    final Set<UUID> refusalChecked = new HashSet<UUID>();
+    final Set<UUID> platelessChecked = new HashSet<UUID>();
     final List<String> events;
     final Map<UUID, UUID> contexts = new HashMap<>();
     BiFunction<UUID, GeometryMetadataContext, GeometryMetadata> metadata = (portal, context) -> GeometryMetadata.NONE;
@@ -36,12 +39,19 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     int meshCalls;
     final List<BlockBox> meshRequests = new ArrayList<BlockBox>();
     boolean meshReady = true;
+    /** The ticks a section's capture takes, counted from its first check at {@link #tick}, before its plate is ready. */
+    int captureTicks;
+    long tick;
+    final Map<BlockBox, Long> captureStarted = new HashMap<BlockBox, Long>();
     boolean meshQueued;
     boolean localWorld;
     final Set<BlockBox> unavailableMesh = new HashSet<BlockBox>();
     BlockBox contentBounds;
     Vec3d eye = new Vec3d(11, 67, 15);
     final Map<BlockBox, ViewPlate<String>> meshPlates = new HashMap<BlockBox, ViewPlate<String>>();
+    /** When set, section plates come from this cache, built by a job that completes when it is scheduled, and leases are its own. */
+    ViewPlateCache<String, String> plateCache;
+    int openLeases;
     int standbyCalls;
     int geometryCalls;
     int nestedCalls;
@@ -131,10 +141,38 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     public ViewPlate<String> meshSection(String observer, UUID portal, BlockBox clip, int distance) {
         meshCalls++;
         meshRequests.add(clip);
-        if (!meshReady || unavailableMesh.contains(clip)) {
+        if (!meshReady || unavailableMesh.contains(clip) || tick - captureStarted.computeIfAbsent(clip, box -> tick) < captureTicks) {
             return null;
         }
+        if (plateCache != null) {
+            ViewPlateKey key = new ViewPlateKey(portal, clip, false, 0, 0);
+            return plateCache.current(key, 0L, 0L, false, previous -> new ViewPlateBuilder.Job<String, String>(key) {
+                @Override
+                public boolean step(int cellBudget) {
+                    return true;
+                }
+
+                @Override
+                public ViewPlate<String> result() {
+                    return PlateTestFixtures.empty(key, clip);
+                }
+            });
+        }
         return meshPlates.computeIfAbsent(clip, box -> PlateTestFixtures.empty(new ViewPlateKey(portal, box, false, 0, 0), box));
+    }
+
+    @Override
+    public PlateLease holdMeshSection(String observer, ViewPlate<String> plate) {
+        PlateLease lease = plateCache == null ? PlateLease.NONE : plateCache.hold(plate.key());
+        openLeases++;
+        boolean[] open = {true};
+        return () -> {
+            if (open[0]) {
+                open[0] = false;
+                openLeases--;
+                lease.close();
+            }
+        };
     }
 
     @Override
@@ -163,9 +201,9 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     }
 
     @Override
-    public boolean refused(String observer, UUID portal) {
-        refusalChecked.add(portal);
-        return portals.get(portal).refused;
+    public boolean plateless(String observer, UUID portal) {
+        platelessChecked.add(portal);
+        return portals.get(portal).plateless;
     }
 
     @Override

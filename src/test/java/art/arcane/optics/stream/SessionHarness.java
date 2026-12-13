@@ -104,6 +104,11 @@ final class SessionHarness {
                 public ViewStreamMessage.Atmosphere atmosphere(String observer, UUID portal, int key, long tick, boolean full) {
                     return scene.atmosphere(observer, portal, key, tick, full);
                 }
+
+                @Override
+                public boolean environmentUnavailable(String observer, UUID parent, UUID endpoint, long tick) {
+                    return scene.environmentUnavailable(observer, parent, endpoint, tick);
+                }
             },
             offer -> handoffs.publish(offer), lanes, state -> state, DATA_VERSION,
             ViewStreamCapability.ALL, clock::get, (message, error) -> warnings.add(new AssertionError(message, error)),

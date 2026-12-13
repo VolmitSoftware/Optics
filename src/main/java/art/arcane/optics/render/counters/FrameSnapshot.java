@@ -22,10 +22,12 @@ public final class FrameSnapshot {
     private final long uploadBytes;
     private final long captures;
     private final long surfaceDraws;
+    private final long pipelineBinds;
+    private final long pipelineNanos;
 
     FrameSnapshot(long frame, long passes, long draws, long elements, long instances, long sections, int[] projectionsByDepth,
                   double[] coverageByDepth, long[] cpuNanos, long[] gpuNanos, GpuTiming gpuTiming, long clockReads, long skyPasses, long featurePasses, long uploads,
-                  long uploadBytes, long captures, long surfaceDraws) {
+                  long uploadBytes, long captures, long surfaceDraws, long pipelineBinds, long pipelineNanos) {
         this.frame = frame;
         this.passes = passes;
         this.draws = draws;
@@ -44,6 +46,18 @@ public final class FrameSnapshot {
         this.uploadBytes = uploadBytes;
         this.captures = captures;
         this.surfaceDraws = surfaceDraws;
+        this.pipelineBinds = pipelineBinds;
+        this.pipelineNanos = pipelineNanos;
+    }
+
+    /** Pipelines bound to portal passes. */
+    public long pipelineBinds() {
+        return pipelineBinds;
+    }
+
+    /** CPU time spent binding them, including any pipeline compile a bind waited on. */
+    public long pipelineNanos() {
+        return pipelineNanos;
     }
 
     /** Styled views resolved into their surfaces. */

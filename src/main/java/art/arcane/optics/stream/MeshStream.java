@@ -15,7 +15,9 @@ import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.view.WorldChangeTracker;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.plate.PlateLease;
 import art.arcane.optics.plate.ViewPlate;
+import art.arcane.optics.plate.ViewPlateKey;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.client.MeshPlan;
 
@@ -46,14 +48,23 @@ final class MeshStream<B> {
             }
             captureTurns.add(schedule.get(nextScope++));
         }
+        for (int i = 0; i < schedule.size(); i++) {
+            State<B> state = states.get(schedule.get(i));
+            if (state != null && state.waiting) {
+                captureTurns.add(schedule.get(i));
+            }
+        }
     }
 
     synchronized <O> boolean refresh(ViewStreamSlot<B> slot, ViewStreamEndpoints<O, B> portals, O player,
                                      long tick, long now, boolean destinationLight, Vec3d eye) {
+        State<B> state = states.get(slot.key);
         if (eye == null) {
+            if (state != null) {
+                state.waiting = false;
+            }
             return false;
         }
-        State<B> state = states.get(slot.key);
         ApertureDescriptor geometry = slot.geometry();
         MeshPlan.Extent extent = slot.nestedChild() ? portals.nestedMeshExtent(player, slot.portalId, slot.childId)
             : portals.meshExtent(player, slot.portalId);
@@ -61,14 +72,21 @@ final class MeshStream<B> {
             extent = state.extent;
         }
         if (state == null || !state.geometry.sameSurface(geometry) || !state.extent.equals(extent)) {
-            remove(slot.key);
+            State<B> previous = state;
+            boolean carried = previous != null && previous.begun && previous.extent.equals(extent)
+                && previous.geometry.sameSurfaceExceptDepth(geometry);
             state = new State<B>(slot, ++generation, geometry, extent);
+            if (carried) {
+                carry(previous, state);
+            }
+            remove(slot.key, state);
             states.put(slot.key, state);
             schedule.add(slot.key);
             if (captureTurns.size() < SCOPES_PER_TICK) {
                 captureTurns.add(slot.key);
             }
-            control.add(new ViewStreamMessage.MeshBegin(slot.key, state.generation, state.bounds, state.capacity));
+            control.add(new ViewStreamMessage.MeshBegin(slot.key, state.generation, state.bounds, state.capacity,
+                carried ? previous.generation : 0));
         }
         int reach = MeshPlan.reach(state.geometry, slot.nestedChild()
             ? portals.nestedContentBounds(player, slot.portalId, slot.childId) : portals.contentBounds(player, slot.portalId));
@@ -80,7 +98,7 @@ final class MeshStream<B> {
         if (reached || state.eye == null || tick - state.plannedTick >= 8 && state.eye.distance(eye) > 0.5) {
             replan(state, eye, tick);
         }
-        state.localAllowed = geometry.mirror() && portals.localMeshWorld(player, slot.contextId);
+        state.localAllowed = portals.localMeshWorld(player, slot.contextId);
         if (!state.localAllowed) {
             if (!state.localSections.isEmpty()) {
                 state.initialCursor = 0;
@@ -100,7 +118,9 @@ final class MeshStream<B> {
         if (!captureTurns.contains(slot.key) || pending == 0 && inFlight >= MAX_IN_FLIGHT) {
             return changed;
         }
-        int scopes = Math.max(1, captureTurns.size());
+        int waitingDepth = waitingDepth();
+        boolean yielding = state.slot.depth > waitingDepth;
+        int scopes = Math.max(1, yielding ? captureTurns.size() : admittingTurns(waitingDepth));
         int quota = Math.min(Math.max(1, SECTION_CHECKS_PER_TICK / scopes), SECTION_CHECKS_PER_TICK - checksThisTick);
         if (quota <= 0) {
             return changed;
@@ -108,7 +128,7 @@ final class MeshStream<B> {
         WorldChangeTracker changes = portals.meshChanges(player);
         ArrayList<Entry<B>> captures = new ArrayList<Entry<B>>(quota);
         int admissions = Math.max(1, MAX_PENDING_CAPTURES / Math.max(slot.announced ? 1 : 2, scopes));
-        boolean canStart = pending < MAX_PENDING_CAPTURES && pending + inFlight < MAX_IN_FLIGHT;
+        boolean canStart = !yielding && pending < MAX_PENDING_CAPTURES && pending + inFlight < MAX_IN_FLIGHT;
         int polls = Math.min(state.capturing.size(), canStart ? Math.max(1, quota / 2) : quota);
         for (int i = 0; i < polls; i++) {
             if (state.captureCursor >= state.capturing.size()) {
@@ -116,7 +136,8 @@ final class MeshStream<B> {
             }
             captures.add(state.capturing.get(state.captureCursor++));
         }
-        while (admissions > 0 && captures.size() < quota && pending + inFlight < MAX_IN_FLIGHT && pending < MAX_PENDING_CAPTURES
+        boolean started = false;
+        while (!yielding && admissions > 0 && captures.size() < quota && pending + inFlight < MAX_IN_FLIGHT && pending < MAX_PENDING_CAPTURES
             && !state.order.isEmpty()) {
             boolean refresh = ++state.captureSequence % 4 == 0;
             Entry<B> entry = refresh ? refreshEntry(state, tick, changes) : initialEntry(state);
@@ -132,7 +153,9 @@ final class MeshStream<B> {
             pending++;
             captures.add(entry);
             admissions--;
+            started = true;
         }
+        state.waiting = !started && (pending >= MAX_PENDING_CAPTURES || pending + inFlight >= MAX_IN_FLIGHT) && initialRemaining(state);
         for (Entry<B> entry : captures) {
             MeshPlan.Coordinate coordinate = entry.coordinate;
             MeshPlan.Section section = new MeshPlan.Section(coordinate.x(), coordinate.y(), coordinate.z(), 0);
@@ -154,6 +177,7 @@ final class MeshStream<B> {
             }
             state.capturing.remove(entry);
             entry.checkedTick = tick;
+            hold(entry, plate, portals, player);
             if (entry.previous.get() == plate) {
                 entry.pending = false;
                 pending--;
@@ -413,12 +437,19 @@ final class MeshStream<B> {
     }
 
     synchronized void remove(int portalKey) {
+        remove(portalKey, null);
+    }
+
+    /** Drops the view's state and releases its entries, except those {@code successor} carried on. */
+    private void remove(int portalKey, State<B> successor) {
         State<B> state = states.remove(portalKey);
         schedule.remove(Integer.valueOf(portalKey));
         captureTurns.remove(portalKey);
         if (state != null) {
             for (Entry<B> entry : state.entries.values()) {
-                release(entry);
+                if (successor == null || successor.entries.get(entry.coordinate) != entry) {
+                    release(entry);
+                }
             }
         }
         ready.removeIf(item -> item.slot.key == portalKey);
@@ -426,6 +457,11 @@ final class MeshStream<B> {
     }
 
     synchronized void clear() {
+        for (State<B> state : states.values()) {
+            for (Entry<B> entry : state.entries.values()) {
+                entry.lease.close();
+            }
+        }
         states.clear();
         schedule.clear();
         captureTurns.clear();
@@ -434,6 +470,24 @@ final class MeshStream<B> {
         control.clear();
         pending = 0;
         inFlight = 0;
+    }
+
+    /**
+     * Continues a view whose depth changed: the settled sections inside the new bounds keep their entries and revisions,
+     * so the client keeps drawing them and none is sent again unless its content changes. Sections still being captured
+     * or sent are left out and start again in the new generation, and the client claims its local sections again.
+     */
+    private static <B> void carry(State<B> from, State<B> to) {
+        to.revision = from.revision;
+        for (Entry<B> entry : from.residents) {
+            MeshPlan.Coordinate coordinate = entry.coordinate;
+            if (entry.pending || entry.queued || entry.awaiting
+                || !inside(to.bounds, new MeshPlan.Section(coordinate.x(), coordinate.y(), coordinate.z(), 0))) {
+                continue;
+            }
+            to.entries.put(coordinate, entry);
+            to.residents.add(entry);
+        }
     }
 
     private void replan(State<B> state, Vec3d eye, long tick) {
@@ -449,16 +503,54 @@ final class MeshStream<B> {
     }
 
     private Entry<B> initialEntry(State<B> state) {
+        if (!initialRemaining(state)) {
+            return null;
+        }
+        MeshPlan.Coordinate coordinate = state.order.get(state.initialCursor++).coordinate();
+        Entry<B> entry = new Entry<B>(coordinate);
+        state.entries.put(coordinate, entry);
+        state.residents.add(entry);
+        return entry;
+    }
+
+    /** Moves the initial cursor past sections already captured or held by the client; true when one is left to start. */
+    private static <B> boolean initialRemaining(State<B> state) {
         while (state.initialCursor < state.order.size()) {
-            MeshPlan.Coordinate coordinate = state.order.get(state.initialCursor++).coordinate();
+            MeshPlan.Coordinate coordinate = state.order.get(state.initialCursor).coordinate();
             if (!state.localSections.contains(coordinate) && !state.entries.containsKey(coordinate)) {
-                Entry<B> entry = new Entry<B>(coordinate);
-                state.entries.put(coordinate, entry);
-                state.residents.add(entry);
-                return entry;
+                return true;
+            }
+            state.initialCursor++;
+        }
+        return false;
+    }
+
+    /** The views with a capture turn this tick that may start captures, among which the capture budget is shared. */
+    private int admittingTurns(int waitingDepth) {
+        int admitting = 0;
+        for (int i = 0; i < schedule.size(); i++) {
+            State<B> other = captureTurns.contains(schedule.get(i)) ? states.get(schedule.get(i)) : null;
+            if (other != null && other.slot.depth <= waitingDepth) {
+                admitting++;
             }
         }
-        return null;
+        return admitting;
+    }
+
+    /**
+     * The nesting depth of the shallowest view waiting for capture capacity, or {@link Integer#MAX_VALUE}. Deeper views
+     * start no captures until it starts one: the session refreshes nested views before the view they are seen through,
+     * so they would otherwise take every capture that view's content frees.
+     */
+    private int waitingDepth() {
+        int depth = Integer.MAX_VALUE;
+        for (int i = 0; i < schedule.size(); i++) {
+            State<B> other = states.get(schedule.get(i));
+            if (other != null && other.waiting) {
+                depth = Math.min(depth, other.slot.depth);
+            }
+        }
+        return depth;
     }
 
     private Entry<B> refreshEntry(State<B> state, long tick, WorldChangeTracker changes) {
@@ -506,11 +598,25 @@ final class MeshStream<B> {
             return false;
         }
         ViewPlate<B> previous = entry.previous.get();
-        return previous != null && (!previous.refreshDirt(changes) || previous.dirty())
+        return previous != null && (previous.dirty() || !previous.indexed() && previous.changeRegion().dirty(changes))
             || previous == null && entry.changeRegion != null && entry.changeRegion.dirty(changes);
     }
 
+    /** Leases the plate's key for the entry, so the cache keeps the section's plate while the view holds the section. */
+    private static <O, B> void hold(Entry<B> entry, ViewPlate<B> plate, ViewStreamEndpoints<O, B> portals, O player) {
+        if (plate.key().equals(entry.leased)) {
+            return;
+        }
+        PlateLease next = portals.holdMeshSection(player, plate);
+        entry.lease.close();
+        entry.lease = next;
+        entry.leased = plate.key();
+    }
+
     private void release(Entry<B> entry) {
+        entry.lease.close();
+        entry.lease = PlateLease.NONE;
+        entry.leased = null;
         if (entry.pending) {
             pending--;
         }
@@ -563,6 +669,8 @@ final class MeshStream<B> {
         private int revision;
         private int reach;
         private boolean begun;
+        /** The view's last capture turn could start none of its remaining sections because the capture capacity was full. */
+        private boolean waiting;
 
         private State(ViewStreamSlot<B> slot, int generation, ApertureDescriptor geometry, MeshPlan.Extent extent) {
             this.slot = slot;
@@ -578,6 +686,8 @@ final class MeshStream<B> {
     private static final class Entry<B> {
         private final MeshPlan.Coordinate coordinate;
         private WeakReference<ViewPlate<B>> previous = new WeakReference<ViewPlate<B>>(null);
+        private PlateLease lease = PlateLease.NONE;
+        private ViewPlateKey leased;
         private ViewPlate.ChangeRegion changeRegion;
         private int revision;
         private long checkedTick;

@@ -137,9 +137,11 @@ final class MeshLocalTest {
     }
 
     @Test
-    void availabilityRequiresAnEligibleSameWorldMirror() {
+    void availabilityFollowsTheEndpointForMirrorsAndPortalsAlike() {
         Fixture portal = new Fixture(false, true);
-        assertFalse(portal.stream.local(portal.message(1, true)));
+        assertTrue(portal.stream.local(portal.message(1, true)));
+        Fixture held = new Fixture(false, false);
+        assertFalse(held.stream.local(held.message(1, true)));
         Fixture remote = new Fixture(true, false);
         assertFalse(remote.stream.local(remote.message(1, true)));
         Fixture local = new Fixture(true, true);

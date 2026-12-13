@@ -32,6 +32,7 @@ public final class BlockEntityMaterials {
         return switch (name) {
             case "DECORATED_POT" -> "minecraft:decorated_pot";
             case "BELL" -> "minecraft:bell";
+            case "END_GATEWAY" -> "minecraft:end_gateway";
             case "SPAWNER" -> "minecraft:mob_spawner";
             case "CHEST", "TRAPPED_CHEST" -> "minecraft:chest";
             case "BARREL" -> "minecraft:barrel";

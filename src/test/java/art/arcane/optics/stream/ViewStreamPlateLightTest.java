@@ -174,8 +174,9 @@ class ViewStreamPlateLightTest {
         assertEquals(1L, ((PlateLight<String>) secondLight).reusedSections());
 
         WorldChangeTracker tracker = new WorldChangeTracker();
+        PlateTestFixtures.watch(second, tracker);
         tracker.markChanged(world.worldId(), MARKER_X, MARKER_Y, MARKER_Z);
-        assertTrue(second.refreshDirt(tracker));
+        assertTrue(second.dirty());
         ViewPlate<String> third = portal.build(world);
         BrickLightSource thirdLight = cache.light(third, () -> new PlateLight<String>(third, frame(), counting, false));
         assertTrue(thirdLight.fill(sectionX, sectionY, sectionZ, new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES],
@@ -197,8 +198,9 @@ class ViewStreamPlateLightTest {
         cache.light(first, () -> new PlateLight<String>(first, frame(), ViewStreamPlateLightTest::glow, false))
             .fill(x >> 4, y >> 4, z >> 4, new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES], new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES]);
         WorldChangeTracker tracker = new WorldChangeTracker();
+        PlateTestFixtures.watch(first, tracker);
         tracker.markChanged(world.worldId(), MARKER_X, MARKER_Y, MARKER_Z);
-        assertTrue(first.refreshDirt(tracker));
+        assertTrue(first.dirty());
         ViewPlate<String> second = portal.build(world);
         byte[] block = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
         byte[] sky = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];

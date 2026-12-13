@@ -125,15 +125,15 @@ final class ViewStreamSessionNestedTest {
         SessionHarness harness = new SessionHarness(SessionHarness.options(true, 8));
         SessionWorld world = new SessionWorld(21L);
         SessionPortal mirror = mirror(harness, world, 0);
-        mirror.refused = true;
+        mirror.plateless = true;
         harness.handshake(SessionHarness.CLIENT_CAPS);
         for (int i = 0; i < 4; i++) {
             harness.tick();
         }
-        assertTrue(harness.session.owns(mirror.id), "a client mirror is owned even when its plate would be refused");
+        assertTrue(harness.session.owns(mirror.id), "a client mirror is owned even when the endpoint builds no plates");
         assertEquals(List.of("release " + mirror.id), releases(harness));
         assertFalse(harness.access.plateRequested.contains(mirror.id), "the mirror plate was requested");
-        assertFalse(harness.access.refusalChecked.contains(mirror.id), "the mirror plate refusal was consulted");
+        assertFalse(harness.access.platelessChecked.contains(mirror.id), "the plateless gate was consulted for the mirror");
         assertEquals(1, harness.sent(ViewStreamMessageType.PORTAL));
         assertEquals(0, harness.sent(ViewStreamMessageType.PLATE_BEGIN));
         assertEquals(0, harness.sent(ViewStreamMessageType.PLATE_BRICKS));

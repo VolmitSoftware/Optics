@@ -165,7 +165,7 @@ final class ClientModel {
 
     byte[] hello(int dataVersion, long clientCaps, String brand, long nonceFound) throws ViewStreamProtocolException {
         return codec.encodeC2S(ViewStreamHandshake.clientHello(offer, dataVersion, clientCaps,
-            ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, 256, nonceFound, brand));
+            ViewStreamLimits.DEFAULT_MAX_FRAME_BYTES, nonceFound, brand));
     }
 
     byte[] ack() throws ViewStreamProtocolException {

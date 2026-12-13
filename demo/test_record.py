@@ -143,7 +143,7 @@ class RecordingTests(unittest.TestCase):
         native: str = log + '- wormholes 3.0.0\n   \\-- fabric-api-base 2.0.0\n'
         with self.assertRaisesRegex(AssertionError, 'initialization'):
             record.validate_loaded_mods(native, '26.3', 'modded', artifacts)
-        native += 'Wormholes ClientView client ready (renderer=native, plate budget 256 MiB, bulk writes false)\n'
+        native += 'Wormholes ClientView client ready (renderer=native, bulk writes false)\n'
         record.validate_loaded_mods(native, '26.3', 'modded', artifacts)
         with self.assertRaisesRegex(AssertionError, 'provenance'):
             record.validate_loaded_mods(native.replace('wormholes 3.0.0', 'wormholes 2.2.1'),

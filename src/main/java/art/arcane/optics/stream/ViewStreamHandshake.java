@@ -36,10 +36,10 @@ public final class ViewStreamHandshake {
     }
 
     public static ViewStreamMessage.Hello clientHello(ViewStreamMessage.Offer offer, int mcDataVersion, long clientCaps, int maxFrameBytes,
-                                                      int plateMemoryMb, long nonceFound, String brandTag) {
+                                                      long nonceFound, String brandTag) {
         long echo = offer.zeroCopyNonce() != 0L && offer.zeroCopyNonce() == nonceFound ? nonceFound : 0L;
         return new ViewStreamMessage.Hello(ViewStreamLimits.WIRE_VERSION, mcDataVersion, clientCaps & ViewStreamCapability.ALL,
-            ViewStreamLimits.clampMaxFrameBytes(maxFrameBytes), Math.max(0, Math.min(65535, plateMemoryMb)), echo,
+            ViewStreamLimits.clampMaxFrameBytes(maxFrameBytes), echo,
             brandTag == null ? "" : brandTag);
     }
 

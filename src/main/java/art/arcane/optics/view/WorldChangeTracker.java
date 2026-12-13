@@ -11,6 +11,9 @@ import art.arcane.optics.math.CellKeys;
 
 public final class WorldChangeTracker {
     public static final long AFFECTED = Long.MIN_VALUE;
+    private static final byte BLOCK = 0;
+    private static final byte COLUMN = 1;
+    private static final byte SECTION = 2;
     static final int CHANGE_LOG_CAPACITY = 16_384;
     private static final int MAX_TRACKED_CHUNKS_PER_WORLD = 8192;
 
@@ -38,7 +41,7 @@ public final class WorldChangeTracker {
             return;
         }
         long blockKey = CellKeys.pack(blockX, blockY, blockZ);
-        stamp(worldId, blockX, blockZ, blockKey, false);
+        stamp(worldId, blockX, blockZ, blockKey, BLOCK);
         for (WorldChangeListener listener : listeners) {
             listener.blockChanged(worldId, blockKey);
         }
@@ -48,9 +51,20 @@ public final class WorldChangeTracker {
         if (worldId == null) {
             return;
         }
-        stamp(worldId, blockX, blockZ, CellKeys.chunkKey(blockX >> 4, blockZ >> 4), true);
+        stamp(worldId, blockX, blockZ, CellKeys.chunkKey(blockX >> 4, blockZ >> 4), COLUMN);
         for (WorldChangeListener listener : listeners) {
             listener.columnChanged(worldId, blockX >> 4, blockZ >> 4);
+        }
+    }
+
+    /** A change confined to one 16-block section, such as its light: marks the column's chunk and only what the section reaches. */
+    public void markSectionChanged(UUID worldId, int sectionX, int sectionY, int sectionZ) {
+        if (worldId == null) {
+            return;
+        }
+        stamp(worldId, sectionX << 4, sectionZ << 4, CellKeys.pack(sectionX, sectionY, sectionZ), SECTION);
+        for (WorldChangeListener listener : listeners) {
+            listener.sectionChanged(worldId, sectionX, sectionY, sectionZ);
         }
     }
 
@@ -143,7 +157,7 @@ public final class WorldChangeTracker {
         }
     }
 
-    private void stamp(UUID worldId, int blockX, int blockZ, long entryKey, boolean column) {
+    private void stamp(UUID worldId, int blockX, int blockZ, long entryKey, byte kind) {
         while (true) {
             ChangeLog log = changeLogs.computeIfAbsent(worldId, ignored -> new ChangeLog(Long.MIN_VALUE));
             synchronized (log) {
@@ -152,7 +166,7 @@ public final class WorldChangeTracker {
                 }
                 ConcurrentHashMap<Long, Long> chunks = worldChunks.computeIfAbsent(worldId, ignored -> new ConcurrentHashMap<Long, Long>(256));
                 long stamp = version.incrementAndGet();
-                log.append(stamp, entryKey, column);
+                log.append(stamp, entryKey, kind);
                 Long boxed = Long.valueOf(stamp);
                 worldMaxStamp.computeIfAbsent(worldId, ignored -> new AtomicLong()).accumulateAndGet(stamp, Math::max);
                 chunks.put(Long.valueOf(HashCommon.mix(CellKeys.chunkKey(blockX >> 4, blockZ >> 4))), boxed);
@@ -170,7 +184,7 @@ public final class WorldChangeTracker {
 
         private long[] stamps;
         private long[] keys;
-        private boolean[] columns;
+        private byte[] kinds;
         private int next;
         private int size;
         private long droppedThrough;
@@ -179,11 +193,11 @@ public final class WorldChangeTracker {
             this.droppedThrough = droppedThrough;
         }
 
-        private void append(long stamp, long key, boolean column) {
+        private void append(long stamp, long key, byte kind) {
             if (stamps == null) {
                 stamps = new long[CHANGE_LOG_CAPACITY];
                 keys = new long[CHANGE_LOG_CAPACITY];
-                columns = new boolean[CHANGE_LOG_CAPACITY];
+                kinds = new byte[CHANGE_LOG_CAPACITY];
             }
             if (size == CHANGE_LOG_CAPACITY) {
                 droppedThrough = stamps[next];
@@ -192,7 +206,7 @@ public final class WorldChangeTracker {
             }
             stamps[next] = stamp;
             keys[next] = key;
-            columns[next] = column;
+            kinds[next] = kind;
             next = (next + 1) & MASK;
         }
 
@@ -212,7 +226,16 @@ public final class WorldChangeTracker {
                     continue;
                 }
                 long key = keys[index];
-                if (columns[index]) {
+                if (kinds[index] == SECTION) {
+                    int sectionX = CellKeys.unpackX(key);
+                    int sectionZ = CellKeys.unpackZ(key);
+                    if (inside(sectionX, sectionZ, minChunkX, minChunkZ, maxChunkX, maxChunkZ)
+                        && filter.affectsSection(sectionX, CellKeys.unpackY(key), sectionZ)) {
+                        return AFFECTED;
+                    }
+                    continue;
+                }
+                if (kinds[index] == COLUMN) {
                     int chunkX = CellKeys.chunkX(key);
                     int chunkZ = CellKeys.chunkZ(key);
                     if (inside(chunkX, chunkZ, minChunkX, minChunkZ, maxChunkX, maxChunkZ) && filter.affectsColumn(chunkX, chunkZ)) {

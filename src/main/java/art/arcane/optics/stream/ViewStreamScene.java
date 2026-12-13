@@ -23,7 +23,7 @@ public interface ViewStreamScene<O> {
         return null;
     }
 
-    default boolean environmentUnavailable(O observer, UUID parent, UUID endpoint) {
+    default boolean environmentUnavailable(O observer, UUID parent, UUID endpoint, long tick) {
         return false;
     }
 

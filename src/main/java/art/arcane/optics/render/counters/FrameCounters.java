@@ -34,6 +34,8 @@ public final class FrameCounters {
     private long clockReads;
     private long captures;
     private long surfaceDraws;
+    private long pipelineBinds;
+    private long pipelineNanos;
     private GpuTiming gpuTiming = GpuTiming.UNAVAILABLE;
 
     /** @param clock the CPU time source in nanoseconds, read once per phase boundary */
@@ -84,6 +86,20 @@ public final class FrameCounters {
     /** One styled aperture drawn from its surface instead of a live view. */
     public void surfaceDraw() {
         surfaceDraws++;
+    }
+
+    /** One pipeline bound to a pass, which took {@code nanos} of CPU time including any compile it waited on. */
+    public void pipelineBind(long nanos) {
+        if (nanos < 0L) {
+            throw new IllegalArgumentException("nanos " + nanos);
+        }
+        pipelineBinds++;
+        pipelineNanos += nanos;
+    }
+
+    /** The CPU clock the counters time phases with, for brackets the caller times itself. */
+    public long now() {
+        return read();
     }
 
     /** One write of {@code bytes} bytes of per-frame tables to the device. */
@@ -143,10 +159,12 @@ public final class FrameCounters {
             openCount = 0;
         }
         FrameSnapshot snapshot = new FrameSnapshot(frame, passes, draws, elements, instances, sections,
-            Arrays.copyOf(projectionsByDepth, depths), Arrays.copyOf(coverageByDepth, depths), cpuNanos, gpuNanos, gpuTiming, clockReads, skyPasses, featurePasses, uploads, uploadBytes, captures, surfaceDraws);
+            Arrays.copyOf(projectionsByDepth, depths), Arrays.copyOf(coverageByDepth, depths), cpuNanos, gpuNanos, gpuTiming, clockReads, skyPasses, featurePasses, uploads, uploadBytes, captures, surfaceDraws, pipelineBinds, pipelineNanos);
         frame++;
         captures = 0L;
         surfaceDraws = 0L;
+        pipelineBinds = 0L;
+        pipelineNanos = 0L;
         uploads = 0L;
         uploadBytes = 0L;
         passes = 0L;
