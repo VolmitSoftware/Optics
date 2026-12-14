@@ -11,6 +11,48 @@ import art.arcane.optics.math.CellKeys;
 
 final class OccupancyOctreeTest {
     @Test
+    void membershipAndSkipsMatchTheInputThroughDenseSparseAndEmptyRebuilds() {
+        OccupancyOctree tree = new OccupancyOctree();
+        var random = new java.util.Random(2387);
+        var cells = new LongOpenHashSet();
+        for (int pass = 0; pass < 12; pass++) {
+            cells.clear();
+            int radius = pass % 2 == 0 ? 7 : 64;
+            int base = (pass % 3 - 1) * 29_999_900;
+            for (int i = 0; i < 650; i++) {
+                cells.add(CellKeys.pack(base + random.nextInt(-radius, radius), random.nextInt(-radius, radius),
+                    -base + random.nextInt(-radius, radius)));
+            }
+            tree.rebuild(cells);
+            for (int i = 0; i < 250; i++) {
+                int x = base + random.nextInt(-radius - 2, radius + 2);
+                int y = random.nextInt(-radius - 2, radius + 2);
+                int z = -base + random.nextInt(-radius - 2, radius + 2);
+                assertEquals(cells.contains(CellKeys.pack(x, y, z)), tree.contains(x, y, z, cells));
+                int expected = OccupancyOctree.MAX_SKIP_LOG;
+                for (var it = cells.iterator(); it.hasNext();) {
+                    long key = it.nextLong();
+                    for (int level = expected; level >= OccupancyOctree.MIN_SKIP_LOG; level--) {
+                        if (OccupancyOctree.cubeKey(x, y, z, level) != OccupancyOctree.cubeKey(
+                            CellKeys.unpackX(key), CellKeys.unpackY(key), CellKeys.unpackZ(key), level)) break;
+                        expected = level == OccupancyOctree.MIN_SKIP_LOG ? 0 : level - 1;
+                    }
+                }
+                assertEquals(expected, tree.largestEmptyLog(x, y, z));
+            }
+        }
+        cells.clear();
+        cells.add(CellKeys.pack(-33_554_432, -2048, -33_554_432));
+        cells.add(CellKeys.pack(33_554_431, 2047, 33_554_431));
+        tree.rebuild(cells);
+        assertTrue(tree.contains(-33_554_432, -2048, -33_554_432, cells));
+        assertTrue(tree.contains(33_554_431, 2047, 33_554_431, cells));
+        assertFalse(tree.contains(0, 0, 0, cells));
+        tree.rebuild(null);
+        assertFalse(tree.contains(-33_554_432, -2048, -33_554_432, cells));
+    }
+
+    @Test
     void emptyVolumeReportsTheLargestSkip() {
         OccupancyOctree octree = new OccupancyOctree();
         octree.rebuild(new LongOpenHashSet());

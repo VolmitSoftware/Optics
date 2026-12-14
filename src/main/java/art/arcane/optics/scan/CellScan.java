@@ -862,15 +862,6 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
         }
     }
 
-    private void rememberBlackoutCell(long key,
-                                      long remoteKey,
-                                      int boundaryMask,
-                                      Sample<B, V> sample) {
-        if (!viewOcclusion.isOccluding(sample.data)) {
-            addBlackoutCell(key, remoteKey, boundaryMask);
-        }
-    }
-
     private void addBlackoutCell(long key, long remoteKey, int boundaryMask) {
         if (boundaryMask == 0) {
             return;
@@ -1768,31 +1759,41 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                                 recursiveDepth)
                             : masked ? maskHit : null;
                         PlateCell<B> plateCell = plate == null || recursiveHit != null ? null : plate.cleanCell(key, rx, rz);
-                        Sample<B, V> sample;
+                        // A shared plate already has the classification and both block states. Keep its
+                        // lighting identity in locals instead of allocating a sample per viewer per cell.
+                        Sample.Kind kind;
+                        B source;
+                        V lightView;
+                        long lightKey;
                         if (plateCell != null) {
                             plateHits++;
-                            sample = plateCell.sample(destView, remoteKey);
+                            kind = plateCell.kind();
+                            source = plateCell.sourceData();
+                            lightView = destView;
+                            lightKey = remoteKey;
                         } else {
-                            sample = sampler.resolve(destView,
+                            Sample<B, V> sample = sampler.resolve(destView,
                                 scratchRemotePoint[0], scratchRemotePoint[1], scratchRemotePoint[2],
                                 scannedRemoteEyeX, scannedRemoteEyeY, scannedRemoteEyeZ,
-                                dest,
-                                recursiveDepth,
-                                buriedCellCulling,
-                                rootRecursiveIndex,
-                                recursiveHit);
-                            if (lodActive && recursiveHit == null && sample.kind == Sample.Kind.BLOCK
-                                && lodPolicy.dropsDetail(mergedSlab ? slabIndex - 1 : slabIndex, memo.blocks().materialName(memo.blocks().material(sample.data)))) {
-                                sample = new Sample<B, V>(Sample.Kind.REMOTE_AIR, sampler.air(), destView, sample.remoteKey());
+                                dest, recursiveDepth, buriedCellCulling, rootRecursiveIndex, recursiveHit);
+                            kind = sample.kind;
+                            source = sample.data;
+                            lightView = sample.lightView();
+                            lightKey = sample.remoteKey();
+                            if (lodActive && recursiveHit == null && kind == Sample.Kind.BLOCK
+                                && lodPolicy.dropsDetail(mergedSlab ? slabIndex - 1 : slabIndex, memo.blocks().materialName(memo.blocks().material(source)))) {
+                                kind = Sample.Kind.REMOTE_AIR;
+                                source = sampler.air();
+                                lightView = destView;
                             }
                         }
-                        if (sample.kind == Sample.Kind.OCCLUDED) {
+                        if (kind == Sample.Kind.OCCLUDED) {
                             if (cacheEmptyCells) {
                                 emptyCells.markEmpty(u);
                             }
                             continue;
                         }
-                        if (sample.kind == Sample.Kind.NO_SAMPLE) {
+                        if (kind == Sample.Kind.NO_SAMPLE) {
                             completeGeometry = false;
                             boolean matchingRemoteUnavailable = !destView.isChunkReady(rx, rz)
                                 && previousCell != null
@@ -1815,13 +1816,13 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                             }
                             continue;
                         }
-                        if (blackoutCell) {
-                            rememberBlackoutCell(key, remoteKey, blackoutBoundaryMask, sample);
+                        if (blackoutCell && !viewOcclusion.isOccluding(source)) {
+                            addBlackoutCell(key, remoteKey, blackoutBoundaryMask);
                         }
-                        boolean maskAir = sample.kind == Sample.Kind.MASK_AIR;
-                        boolean remoteAir = sample.kind == Sample.Kind.REMOTE_AIR;
+                        boolean maskAir = kind == Sample.Kind.MASK_AIR;
+                        boolean remoteAir = kind == Sample.Kind.REMOTE_AIR;
                         boolean localAir = (maskAir || remoteAir) && memo.isLocalAir(localView, x, y, z);
-                        if ((maskAir || remoteAir) && !shouldProjectAirSample(sample.kind, localAir)) {
+                        if ((maskAir || remoteAir) && !shouldProjectAirSample(kind, localAir)) {
                             if (cacheEmptyCells && !maskAir) {
                                 emptyCells.markEmpty(u);
                             }
@@ -1833,21 +1834,10 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                         } else if (plateCell != null) {
                             projectedHit = plateCell.data();
                         } else {
-                            projectedHit = sampler.transformProjectedBlockData(sample.data);
+                            projectedHit = sampler.transformProjectedBlockData(source);
                         }
 
-                        BlockClaim<B, V> nextCell;
-                        if (blackoutEnabled) {
-                            BlockClaim.LightingPolicy lightingPolicy = BlockClaim.LightingPolicy.FULL_BRIGHT;
-                            nextCell = sample.matchesClaim(previousCell, projectedHit, maskAir, lightingPolicy)
-                                ? previousCell
-                                : sample.asClaim(projectedHit, lightingPolicy);
-                        } else {
-                            nextCell = sample.matchesClaim(previousCell, projectedHit, maskAir)
-                                ? previousCell
-                                : sample.asClaim(projectedHit);
-                        }
-                        nextCell = nextCell.withHeld(false);
+                        BlockClaim<B, V> nextCell = Sample.project(previousCell, projectedHit, lightView, lightKey, maskAir, blackoutEnabled);
                         nextProjected.put(key, nextCell);
                         if (previousCell != null) {
                             retainedClaimCount++;
@@ -1858,7 +1848,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                         if (blockEntities && !maskAir && !remoteAir) {
                             BlockEntitySample blockEntity = plateCell != null
                                 ? plateCell.blockEntity()
-                                : (memo.blocks().blockEntityCandidate(memo.blocks().material(sample.data))
+                                : (memo.blocks().blockEntityCandidate(memo.blocks().material(source))
                                     ? destView.sampleBlockEntity(rx, ry, rz)
                                     : null);
                             if (blockEntity != null) {

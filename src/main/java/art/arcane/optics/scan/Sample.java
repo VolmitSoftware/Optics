@@ -64,6 +64,20 @@ public final class Sample<B, V> {
                          B projectedData,
                          boolean maskAir,
                          BlockClaim.LightingPolicy lightingPolicy) {
+        return matches(claim, projectedData, lightView, remoteKey, maskAir, lightingPolicy);
+    }
+
+    static <B, V> BlockClaim<B, V> project(BlockClaim<B, V> previous, B data, V lightView, long remoteKey,
+                                            boolean maskAir, boolean fullBright) {
+        BlockClaim.LightingPolicy policy = fullBright ? BlockClaim.LightingPolicy.FULL_BRIGHT
+            : defaultLightingPolicy(lightView, remoteKey);
+        return matches(previous, data, lightView, remoteKey, maskAir, policy)
+            ? previous.withHeld(false)
+            : new BlockClaim<>(data, lightView, remoteKey, maskAir, policy);
+    }
+
+    private static <B, V> boolean matches(BlockClaim<B, V> claim, B projectedData, V lightView, long remoteKey,
+                                           boolean maskAir, BlockClaim.LightingPolicy lightingPolicy) {
         if (claim == null || claim.getLightRemoteKey() != remoteKey) {
             return false;
         }
@@ -78,6 +92,10 @@ public final class Sample<B, V> {
     }
 
     private BlockClaim.LightingPolicy defaultLightingPolicy() {
+        return defaultLightingPolicy(lightView, remoteKey);
+    }
+
+    private static BlockClaim.LightingPolicy defaultLightingPolicy(Object lightView, long remoteKey) {
         return lightView != null && remoteKey != BlockClaim.NO_REMOTE_KEY
             ? BlockClaim.LightingPolicy.SOURCE
             : BlockClaim.LightingPolicy.LOCAL;

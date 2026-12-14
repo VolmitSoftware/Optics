@@ -59,3 +59,12 @@ tasks.register('meshCrowdBench', JavaExec) {
     mainClass = 'art.arcane.optics.stream.MeshCrowdBench'
     jvmArgs '-Djava.awt.headless=true', '-Dapple.awt.UIElement=true'
 }
+
+tasks.register('scanCrowdBench', JavaExec) {
+    group = 'verification'
+    description = 'Measures shared-plate visibility scans for moving viewers. Arguments are viewers, depth and rounds.'
+    dependsOn(tasks.named('testClasses'))
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'art.arcane.optics.client.ScanCrowdBench'
+    jvmArgs '-Djava.awt.headless=true', '-Dapple.awt.UIElement=true'
+}

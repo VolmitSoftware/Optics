@@ -1,6 +1,9 @@
 package art.arcane.optics.client;
 
 import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.optics.plate.ViewPlate;
+import art.arcane.optics.plate.ViewPlateBuilder;
+import art.arcane.optics.plate.ViewPlateKey;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -119,6 +122,23 @@ public final class ClientSweepScene {
 
     Long2ObjectOpenHashMap<BlockClaim<String, SceneView>> serverClaims(Vec3d eye, ScanMode mode,
                                                                                boolean blackout) {
+        var scan = scanner(blackout);
+        FrustumFit fit = new FrustumFit(new FrustumFit.Options(0, NEAR_PLANE_PADDING, CULLING_RATIO, APERTURE_PADDING));
+        ViewVolume frustum = fit.fit(aperture, localFrame, eye, depth, lateral);
+        scan.run(new Destination(), null, eye, frustum, depth, true, false, true, mode, null, false,
+            LodPolicy.NONE);
+        return new Long2ObjectOpenHashMap<BlockClaim<String, SceneView>>(scan.claims());
+    }
+
+    ViewPlate<String> plate(boolean frontSide, ScanMode mode) {
+        var key = new ViewPlateKey(localPortal.id(), destView, frontSide, 0, 0L);
+        return ViewPlateBuilder.build(new ViewPlateBuilder.Request<>(key, aperture, destView, localFrame, remoteFrame,
+            localOrigin.x(), localOrigin.y(), localOrigin.z(), remoteOrigin.x(), remoteOrigin.y(), remoteOrigin.z(),
+            false, 0, depth, lateral, APERTURE_PADDING, mode.buriedCellCulling(), AIR, LodPolicy.NONE,
+            false, destView.getRevision(), 0, 0, new StringBlocks()));
+    }
+
+    CellScan<String, String, Object, ScanPortal, SceneView> scanner(boolean blackout) {
         StringBlocks blocks = new StringBlocks();
         SampleMemo<String, String, SceneView> memo = new SampleMemo<String, String, SceneView>(blocks, () -> null);
         RecursiveEndpoints<Object, ScanPortal> recursive = new RecursiveEndpoints<Object, ScanPortal>(new NoPortals(),
@@ -127,14 +147,9 @@ public final class ClientSweepScene {
             new Sampler.Options<String, String, Object, ScanPortal, SceneView>(memo, recursive, ignored -> null, ignored -> null));
         Blackout<String> seal = new Seal(blackout);
         CellScan.ScanSettings settings = new CellScan.ScanSettings(0, 1.0D, APERTURE_PADDING, false, false, 0, true);
-        CellScan<String, String, Object, ScanPortal, SceneView> scan = new CellScan<String, String, Object, ScanPortal, SceneView>(
+        return new CellScan<>(
             new CellScan.Context<String, String, Object, ScanPortal, SceneView>(localPortal, aperture, sampler, memo, seal,
                 () -> settings));
-        FrustumFit fit = new FrustumFit(new FrustumFit.Options(0, NEAR_PLANE_PADDING, CULLING_RATIO, APERTURE_PADDING));
-        ViewVolume frustum = fit.fit(aperture, localFrame, eye, depth, lateral);
-        scan.run(new Destination(), null, eye, frustum, depth, true, false, true, mode, null, false,
-            LodPolicy.NONE);
-        return new Long2ObjectOpenHashMap<BlockClaim<String, SceneView>>(scan.claims());
     }
 
     ApertureDescriptor geometry(boolean frontSide, int blackoutPolicy) {
@@ -481,7 +496,7 @@ public final class ClientSweepScene {
         }
     }
 
-    private final class Destination implements ScanDestination<ScanPortal, SceneView> {
+    final class Destination implements ScanDestination<ScanPortal, SceneView> {
         @Override
         public SceneView localView() {
             return localView;

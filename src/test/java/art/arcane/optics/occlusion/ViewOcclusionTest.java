@@ -517,6 +517,25 @@ public final class ViewOcclusionTest {
     }
 
     @Test
+    void crossingIntoTheFormerBlockerCannotReuseItsShadowFromOutside() {
+        FakeWorldView view = new FakeWorldView();
+        for (Face normal : Face.values()) {
+            int x = -normal.x(), y = -normal.y(), z = -normal.z();
+            var blockers = LongOpenHashSet.of(CellKeys.pack(2 * x, 2 * y, 2 * z));
+            ViewOcclusion<FakeBlock> moving = occlusion();
+            moving.beginPass(.5, .5, .5, normal, blockers);
+            assertFalse(moving.visible(view, 5 * x, 5 * y, 5 * z, .5, .5, .5));
+            moving.beginPass(.5, .5, .5, normal, blockers);
+            ViewOcclusion<FakeBlock> fresh = occlusion();
+            fresh.beginPass(.5, .5, .5, normal, blockers);
+            double ex = 2 * x + .5, ey = 2 * y + .5, ez = 2 * z + .5;
+            assertTrue(fresh.visible(view, 5 * x, 5 * y, 5 * z, ex, ey, ez));
+            assertTrue(moving.visible(view, 5 * x, 5 * y, 5 * z, ex, ey, ez), normal.name());
+            assertEquals(0, moving.hiddenProofHits());
+        }
+    }
+
+    @Test
     public void stationaryEyeReusesExactHiddenBlockerProofAcrossPasses() {
         FakeWorldView view = new FakeWorldView();
         LongOpenHashSet blockers = new LongOpenHashSet();

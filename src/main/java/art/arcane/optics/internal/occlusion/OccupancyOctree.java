@@ -11,7 +11,11 @@ public final class OccupancyOctree {
     private static final int LEVEL_COUNT = MAX_SKIP_LOG - MIN_SKIP_LOG + 1;
 
     private final LongOpenHashSet[] occupiedByLog;
+    private long[] cellBits = new long[0];
+    private int width;
+    private int length;
     private boolean empty;
+    private long signature;
     private int minX;
     private int minY;
     private int minZ;
@@ -34,8 +38,11 @@ public final class OccupancyOctree {
         }
         empty = cells == null || cells.isEmpty();
         if (empty) {
+            signature = 0L;
             return;
         }
+        long sum = 0L;
+        long mixed = 0L;
         minX = Integer.MAX_VALUE;
         minY = Integer.MAX_VALUE;
         minZ = Integer.MAX_VALUE;
@@ -45,6 +52,9 @@ public final class OccupancyOctree {
         LongIterator iterator = cells.iterator();
         while (iterator.hasNext()) {
             long key = iterator.nextLong();
+            long hash = mix(key);
+            sum += hash;
+            mixed ^= Long.rotateLeft(hash, 29) * 0x9E3779B97F4A7C15L;
             int x = CellKeys.unpackX(key);
             int y = CellKeys.unpackY(key);
             int z = CellKeys.unpackZ(key);
@@ -56,6 +66,8 @@ public final class OccupancyOctree {
             maxZ = Math.max(maxZ, z);
             occupiedByLog[0].add(cubeKey(x, y, z, MIN_SKIP_LOG));
         }
+        indexCells(cells);
+        signature = mix(sum ^ Long.rotateLeft(mixed, 7) ^ cells.size());
         for (int level = 1; level < LEVEL_COUNT; level++) {
             LongIterator childIterator = occupiedByLog[level - 1].iterator();
             LongOpenHashSet parent = occupiedByLog[level];
@@ -63,6 +75,57 @@ public final class OccupancyOctree {
                 parent.add(parentKey(childIterator.nextLong()));
             }
         }
+    }
+
+    // Use one bit per voxel for compact projections. Sparse volumes retain the input set lookup.
+    private void indexCells(LongSet cells) {
+        width = maxX - minX + 1;
+        length = maxZ - minZ + 1;
+        long plane = (long) width * length;
+        int height = maxY - minY + 1;
+        // Compare before multiplying. Opposite world corners can span more than Long.MAX_VALUE cells.
+        if (plane > Math.min(Integer.MAX_VALUE, cells.size() * 64L) / height) {
+            width = 0;
+            return;
+        }
+        long volume = plane * height;
+        int words = (int) ((volume + 63) >>> 6);
+        if (cellBits.length < words) {
+            cellBits = new long[words];
+        } else {
+            java.util.Arrays.fill(cellBits, 0, words, 0L);
+        }
+        LongIterator iterator = cells.iterator();
+        while (iterator.hasNext()) {
+            long key = iterator.nextLong();
+            int index = index(CellKeys.unpackX(key), CellKeys.unpackY(key), CellKeys.unpackZ(key));
+            cellBits[index >>> 6] |= 1L << (index & 63);
+        }
+    }
+
+    private int index(int x, int y, int z) {
+        return ((y - minY) * length + z - minZ) * width + x - minX;
+    }
+
+    public boolean contains(int x, int y, int z, LongSet cells) {
+        if (empty || x < minX || y < minY || z < minZ || x > maxX || y > maxY || z > maxZ) {
+            return false;
+        }
+        if (width == 0) {
+            return cells.contains(CellKeys.pack(x, y, z));
+        }
+        int index = index(x, y, z);
+        return (cellBits[index >>> 6] & (1L << (index & 63))) != 0;
+    }
+
+    public long signature() {
+        return signature;
+    }
+
+    private static long mix(long value) {
+        long mixed = (value ^ (value >>> 33)) * 0xFF51AFD7ED558CCDL;
+        mixed = (mixed ^ (mixed >>> 33)) * 0xC4CEB9FE1A85EC53L;
+        return mixed ^ (mixed >>> 33);
     }
 
     public boolean isEmpty() {
@@ -80,12 +143,16 @@ public final class OccupancyOctree {
         if (empty) {
             return MAX_SKIP_LOG;
         }
-        for (int logSize = MAX_SKIP_LOG; logSize >= MIN_SKIP_LOG; logSize--) {
+        // If this leaf is occupied all of its ancestors are occupied too.
+        if (occupiedByLog[0].contains(cubeKey(x, y, z, MIN_SKIP_LOG))) {
+            return 0;
+        }
+        for (int logSize = MAX_SKIP_LOG; logSize > MIN_SKIP_LOG; logSize--) {
             if (!occupiedByLog[logSize - MIN_SKIP_LOG].contains(cubeKey(x, y, z, logSize))) {
                 return logSize;
             }
         }
-        return 0;
+        return MIN_SKIP_LOG;
     }
 
     public static double cubeExitT(int x,

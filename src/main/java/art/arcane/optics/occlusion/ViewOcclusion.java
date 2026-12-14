@@ -5,7 +5,6 @@ import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
-import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
 
@@ -122,7 +121,7 @@ public final class ViewOcclusion<B> {
         this.portalNormalZ = portalNormal.z();
         this.eligibleBlockers = eligibleBlockers;
         eligibleOctree.rebuild(eligibleBlockers);
-        long signature = eligibleBlockers == null ? 0L : signature(eligibleBlockers);
+        long signature = eligibleOctree.signature();
         if (eligibleBlockers == null || signature != verdictSignature) {
             clearVerdicts();
             verdictSignature = signature;
@@ -388,7 +387,12 @@ public final class ViewOcclusion<B> {
         int blockX = CellKeys.unpackX(blockerKey);
         int blockY = CellKeys.unpackY(blockerKey);
         int blockZ = CellKeys.unpackZ(blockerKey);
-        if (!blockerShadowsEntireTarget(eyeX, eyeY, eyeZ, targetX, targetY, targetZ,
+        // Traversal starts by stepping out of the clipped eye cell. Reusing that cell as a
+        // blocker after moving into it would hide everything behind the old viewpoint.
+        clipStartToPortalPlane(eyeX, eyeY, eyeZ, targetX + 0.5D, targetY + 0.5D, targetZ + 0.5D, scratchRayStart);
+        boolean startingCell = floor(scratchRayStart[0]) == blockX && floor(scratchRayStart[1]) == blockY
+            && floor(scratchRayStart[2]) == blockZ;
+        if (startingCell || !blockerShadowsEntireTarget(eyeX, eyeY, eyeZ, targetX, targetY, targetZ,
             blockX, blockY, blockZ)) {
             hiddenBlockerProofs.remove(targetKey);
             currentEyeHiddenProofs.remove(targetKey);
@@ -470,26 +474,7 @@ public final class ViewOcclusion<B> {
     }
 
     private boolean hasEligibleBlocker(int x, int y, int z) {
-        return eligibleOctree.largestEmptyLog(x, y, z) == 0
-            && eligibleBlockers.contains(CellKeys.pack(x, y, z));
-    }
-
-    private static long signature(LongSet blockers) {
-        long sum = 0L;
-        long mixed = 0L;
-        LongIterator iterator = blockers.iterator();
-        while (iterator.hasNext()) {
-            long hash = mix(iterator.nextLong());
-            sum += hash;
-            mixed ^= Long.rotateLeft(hash, 29) * 0x9E3779B97F4A7C15L;
-        }
-        return mix(sum ^ Long.rotateLeft(mixed, 7) ^ blockers.size());
-    }
-
-    private static long mix(long value) {
-        long mixed = (value ^ (value >>> 33)) * 0xFF51AFD7ED558CCDL;
-        mixed = (mixed ^ (mixed >>> 33)) * 0xC4CEB9FE1A85EC53L;
-        return mixed ^ (mixed >>> 33);
+        return eligibleOctree.contains(x, y, z, eligibleBlockers);
     }
 
     private static boolean sameDouble(double first, double second) {
@@ -601,7 +586,7 @@ public final class ViewOcclusion<B> {
                         tMaxZ = initialBoundaryT(startZ, deltaZ, z, stepZ);
                     }
                     remaining = Math.abs(targetX - x) + Math.abs(targetY - y) + Math.abs(targetZ - z) + 3;
-                } else if (eligibleBlockers.contains(CellKeys.pack(x, y, z))) {
+                } else if (eligibleOctree.contains(x, y, z, eligibleBlockers)) {
                     blockerX = x;
                     blockerY = y;
                     blockerZ = z;
@@ -925,7 +910,7 @@ public final class ViewOcclusion<B> {
 
     private boolean rayBlocked(BlockView<B> view, int x, int y, int z) {
         if (eligibleBlockers != null) {
-            return eligibleBlockers.contains(CellKeys.pack(x, y, z));
+            return eligibleOctree.contains(x, y, z, eligibleBlockers);
         }
         return blocked(view, x, y, z);
     }
