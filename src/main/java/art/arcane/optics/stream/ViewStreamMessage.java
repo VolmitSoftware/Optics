@@ -10,6 +10,7 @@ import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.entity.EntitySnapshot;
 import art.arcane.optics.math.BlockBox;
+import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.optics.transform.Affine;
 
@@ -131,10 +132,18 @@ public sealed interface ViewStreamMessage {
                 || sourceToDestination.reflects() != next.sourceToDestination.reflects()) {
                 return next;
             }
-            Affine aperture = apertureToSource.lerp(next.apertureToSource, fraction);
-            Affine exit = sourceToDestination.compose(apertureToSource)
-                .lerp(next.sourceToDestination.compose(next.apertureToSource), fraction);
-            return new PortalAffine(portalKey, next.sampleRevision, aperture, exit.compose(aperture.inverse()), shape);
+            var from = apertureToSource.decompose();
+            var to = next.apertureToSource.decompose();
+            var aperture = from.lerp(to, fraction);
+            // Aperture dimensions and travel scale can change at once. Interpolate the
+            // destination in a unit frame so a resize cannot stretch the view on one axis.
+            Affine exit = sourceToDestination.compose(frame(from))
+                .lerp(next.sourceToDestination.compose(frame(to)), fraction);
+            return new PortalAffine(portalKey, next.sampleRevision, aperture.affine(), exit.compose(frame(aperture).inverse()), shape);
+        }
+
+        private static Affine frame(Affine.Decomposition pose) {
+            return Affine.trs(pose.translation(), pose.rotation(), new Vec3d(1, 1, 1));
         }
 
         @Override

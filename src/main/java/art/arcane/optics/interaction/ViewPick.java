@@ -57,10 +57,17 @@ public record ViewPick<R, H>(Outcome outcome, Opening<R> opening, Vec3d entry, V
                 return surface.crossingFraction(from, to);
             }
             Affine inverse = apertureToSource.inverse();
-            Vec3d a = inverse.point(from);
-            Vec3d b = inverse.point(to);
+            // Subtract the plane origin before rotation to preserve grazing angles at large coordinates.
+            Vec3d center = apertureToSource.translation();
+            Vec3d a = inverse.vector(from.subtract(center));
+            Vec3d b = inverse.vector(to.subtract(center));
             double side = surface.frontSide() ? 1 : -1;
             if (!(side * a.z() > 0 && side * b.z() <= 0)) {
+                return Double.POSITIVE_INFINITY;
+            }
+            Vec3d normal = new Vec3d(inverse.element(2, 0), inverse.element(2, 1), inverse.element(2, 2));
+            if (Math.abs(a.z() - b.z()) <= 1e-12 * normal.length()
+                + from.projectionRoundingError(normal) + to.projectionRoundingError(normal)) {
                 return Double.POSITIVE_INFINITY;
             }
             double fraction = a.z() / (a.z() - b.z());

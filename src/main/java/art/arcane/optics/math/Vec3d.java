@@ -42,6 +42,11 @@ public record Vec3d(double x, double y, double z) {
         return x * other.x + y * other.y + z * other.z;
     }
 
+    /** Maximum projected displacement from rounding each coordinate to the nearest double. */
+    public double projectionRoundingError(Vec3d axis) {
+        return 0.5 * (Math.ulp(x) * Math.abs(axis.x) + Math.ulp(y) * Math.abs(axis.y) + Math.ulp(z) * Math.abs(axis.z));
+    }
+
     public double lengthSquared() {
         return x * x + y * y + z * z;
     }

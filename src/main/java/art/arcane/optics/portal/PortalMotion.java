@@ -19,9 +19,19 @@ public record PortalMotion(PortalPose start, PortalPose end) {
         return start.interpolate(end, fraction);
     }
 
+    private Quaternion relativeRotation() {
+        // At a half-turn the scalar part of the Hamilton product may round to the
+        // opposite sign of slerp's dot product. Use exactly the same hemisphere test.
+        Quaternion a = start.rotation().normalize();
+        Quaternion b = end.rotation().normalize();
+        double dot = a.dot(b);
+        Quaternion turn = (dot < 0 ? b.negate() : b).multiply(a.conjugate());
+        return new Quaternion(turn.x(), turn.y(), turn.z(), Math.abs(dot));
+    }
+
     /** Velocity of the rigid frame at a world point in world units per interval. */
     public Vec3d velocity(Vec3d worldPoint, double fraction) {
-        Quaternion turn = end.rotation().multiply(start.rotation().conjugate());
+        Quaternion turn = relativeRotation();
         Vec3d spin = turn.axis().multiply(turn.angle());
         return end.center().subtract(start.center()).add(spin.cross(worldPoint.subtract(at(fraction).center())));
     }
@@ -52,12 +62,13 @@ public record PortalMotion(PortalPose start, PortalPose end) {
         if (start.rotation().equals(end.rotation())) {
             double before = a.dot(normal);
             double after = b.dot(normal);
-            if (!brackets(before, after) || Math.abs(before - after) <= DISTANCE_EPSILON) {
+            if (!brackets(before, after) || Math.abs(before - after) <= DISTANCE_EPSILON
+                + from.projectionRoundingError(normal) + to.projectionRoundingError(normal)) {
                 return null;
             }
             return hit(from, to, mask, before / (before - after), before > after);
         }
-        Quaternion turn = end.rotation().multiply(start.rotation().conjugate());
+        Quaternion turn = relativeRotation();
         Vec3d axis = turn.axis();
         Vec3d tangent = axis.cross(normal);
         Vec3d radial = tangent.cross(axis);
@@ -71,8 +82,10 @@ public record PortalMotion(PortalPose start, PortalPose end) {
             return null;
         }
         Sweep sweep = new Sweep(this, first, last, angle, from, to, mask);
-        double after = b.dot(end.normal());
-        if (curvature <= DISTANCE_EPSILON && Math.abs(first.z() - after) <= DISTANCE_EPSILON) {
+        Vec3d endNormal = end.normal();
+        double after = b.dot(endNormal);
+        double tolerance = DISTANCE_EPSILON + from.projectionRoundingError(normal) + to.projectionRoundingError(endNormal);
+        if (curvature <= tolerance && Math.abs(first.z() - after) <= tolerance) {
             return null;
         }
         return sweep.search(0, first.z(), 1, after, curvature / 8);
@@ -100,6 +113,14 @@ public record PortalMotion(PortalPose start, PortalPose end) {
             return p.z() + p.x() * (Math.cos(angle * t) - 1) + p.y() * Math.sin(angle * t);
         }
 
+        private double slope(double t) {
+            Vec3d p = first.lerp(last, t);
+            Vec3d d = last.subtract(first);
+            double sin = Math.sin(angle * t);
+            double cos = Math.cos(angle * t);
+            return d.z() + d.x() * (cos - 1) + d.y() * sin + angle * (p.y() * cos - p.x() * sin);
+        }
+
         // The largest deviation from a chord of length h is h² max|distance''| / 8.
         // Search earlier intervals first and continue past crossings rejected by the mask.
         private Crossing search(double lo, double a, double hi, double b, double error) {
@@ -111,7 +132,10 @@ public record PortalMotion(PortalPose start, PortalPose end) {
                 if (!bracket || a == 0 && lo != 0) {
                     return null;
                 }
-                if (b == 0 && hi < 1 && !brackets(a, distance(hi + Math.min(hi - lo, 1 - hi)))) {
+                // A transverse root exactly at a subdivision boundary is a crossing even
+                // when a second root in the next interval restores the original side.
+                if (b == 0 && hi < 1 && Math.abs(slope(hi)) <= DISTANCE_EPSILON
+                    && !brackets(a, distance(hi + Math.min(hi - lo, 1 - hi)))) {
                     return null;
                 }
                 double t = root(lo, a, hi, b);
