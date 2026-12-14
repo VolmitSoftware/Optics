@@ -274,6 +274,13 @@ public final class ClaimSet<C extends Claim<C>> {
         return winningClaims.get(key);
     }
 
+    /** Match the resolved owner independently of sampled value identity. */
+    public boolean wins(UUID portalId, long key, C candidate) {
+        return candidate != null && portalId != null
+            && portalId.equals(otherOwners.getOrDefault(key, defaultOwner))
+            && sameClaim(winningClaims.get(key), candidate);
+    }
+
     public static <C extends Claim<C>> boolean isHigherPriority(double candidateDistance, String candidateTieKey, double currentDistance, String currentTieKey) {
         return isHigherPriority(candidateDistance, candidateTieKey, null, currentDistance, currentTieKey, null);
     }

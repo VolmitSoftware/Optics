@@ -30,6 +30,27 @@ final class ClaimOwnershipTest {
     }
 
     @Test
+    void sameValuesDifferentOwnersAndUnresolvedReleasesUseThePublishedWinner() {
+        var view = layer(dark);
+        claims.replacePortalClaims(a, "a", 2, view);
+        claims.replacePortalClaims(b, "b", 1, view);
+        var staged = new LongOpenHashSet();
+        claims.stagePortalRelease(b, staged);
+        for (long key : view.keySet()) {
+            assertFalse(claims.wins(a, key, dark));
+            assertTrue(claims.wins(b, key, new Cell(false)));
+            assertFalse(claims.wins(b, key, bright));
+            assertFalse(claims.wins(b, key, null));
+        }
+        claims.resolveStaged(staged);
+        assertTrue(claims.wins(a, 0L, new Cell(false)));
+        assertFalse(claims.wins(b, 0L, dark));
+        assertFalse(claims.wins(a, 99L, dark));
+        claims.releasePortal(a);
+        assertFalse(claims.wins(a, 0L, dark));
+    }
+
+    @Test
     void stagedOwnerReplacementWithSameDataKeepsLightAndCountsOwnership() {
         var view = layer(bright);
         claims.replacePortalClaims(a, "a", 0, view);
