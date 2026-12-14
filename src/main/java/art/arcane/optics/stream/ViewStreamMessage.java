@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.DoubleFunction;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.aperture.ApertureCoating;
@@ -122,24 +123,44 @@ public sealed interface ViewStreamMessage {
          * or handedness snap to the new sample so the opening never passes through zero area.
          */
         public PortalAffine interpolate(PortalAffine next, double fraction) {
-            if (portalKey != next.portalKey || !(fraction >= 0 && fraction <= 1)) {
-                throw new IllegalArgumentException("Interpolation needs the same portal and a fraction in [0, 1]");
+            if (portalKey == next.portalKey && (fraction == 0 || fraction == 1)) {
+                return fraction == 0 ? this : next;
             }
-            if (fraction == 0 || this == next) {
-                return this;
+            return interpolation(next).apply(fraction);
+        }
+
+        /** Prepare once per pair of incoming samples. The four decompositions do not change between frames. */
+        public DoubleFunction<PortalAffine> interpolation(PortalAffine next) {
+            if (portalKey != next.portalKey) {
+                throw new IllegalArgumentException("Cannot blend different portals");
             }
-            if (fraction == 1 || !shape.equals(next.shape) || apertureToSource.reflects() != next.apertureToSource.reflects()
+            if (this == next || !shape.equals(next.shape) || apertureToSource.reflects() != next.apertureToSource.reflects()
                 || sourceToDestination.reflects() != next.sourceToDestination.reflects()) {
-                return next;
+                return t -> {
+                    checkFraction(t);
+                    return t == 0 ? this : next;
+                };
             }
             var from = apertureToSource.decompose();
             var to = next.apertureToSource.decompose();
-            var aperture = from.lerp(to, fraction);
-            // Aperture dimensions and travel scale can change at once. Interpolate the
-            // destination in a unit frame so a resize cannot stretch the view on one axis.
-            Affine exit = sourceToDestination.compose(frame(from))
-                .lerp(next.sourceToDestination.compose(frame(to)), fraction);
-            return new PortalAffine(portalKey, next.sampleRevision, aperture.affine(), exit.compose(frame(aperture).inverse()), shape);
+            // Use unit frames so resizing the aperture cannot stretch travel along a single axis.
+            var exitFrom = sourceToDestination.compose(frame(from)).decompose();
+            var exitTo = next.sourceToDestination.compose(frame(to)).decompose();
+            return t -> {
+                checkFraction(t);
+                if (t == 0 || t == 1) {
+                    return t == 0 ? this : next;
+                }
+                var aperture = from.lerp(to, t);
+                Affine exit = exitFrom.lerp(exitTo, t).affine();
+                return new PortalAffine(portalKey, next.sampleRevision, aperture.affine(), exit.compose(frame(aperture).inverse()), shape);
+            };
+        }
+
+        private static void checkFraction(double t) {
+            if (!(t >= 0 && t <= 1)) {
+                throw new IllegalArgumentException("Portal sample fraction must be in [0, 1]");
+            }
         }
 
         private static Affine frame(Affine.Decomposition pose) {

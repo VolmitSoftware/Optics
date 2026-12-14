@@ -73,6 +73,29 @@ class PortalAffineTest {
     }
 
     @Test
+    void preparedTransitionCanBeSampledOutOfOrderWithoutMovingEitherPivot() {
+        var a = pose(120, 0);
+        var b = pose(155, -95);
+        var x = pose(-900, -100);
+        var y = pose(-350, 60);
+        var start = new PortalAffine(4, 8, a.affine(), a.toward(x, 1), ShapeDescriptor.FULL);
+        var end = new PortalAffine(4, 9, b.affine(), b.toward(y, .5), ShapeDescriptor.FULL);
+        var transition = start.interpolation(end);
+        for (double t : new double[]{.5, .99, .05, .1, .5, .3}) {
+            var step = transition.apply(t);
+            var center = step.apertureToSource().translation();
+            assertEquals(0, center.distance(a.center().lerp(b.center(), t)), 1e-9);
+            assertEquals(0, step.sourceToDestination().point(center).distance(x.center().lerp(y.center(), t)), 1e-9);
+            assertEquals(1 - .5 * t, step.sourceToDestination().vector(Vec3d.UNIT_Y).length(), 1e-9);
+        }
+        assertSame(start, transition.apply(0));
+        assertSame(end, transition.apply(1));
+        assertThrows(IllegalArgumentException.class, () -> transition.apply(-.1));
+        assertThrows(IllegalArgumentException.class, () -> transition.apply(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> transition.apply(1.01));
+    }
+
+    @Test
     void discreteChangesSnapAndUnrelatedSurfacesCannotBlend() {
         var a = new PortalAffine(7, 12, Affine.IDENTITY, Affine.IDENTITY, ShapeDescriptor.FULL);
         var mirrored = new PortalAffine(7, 13, Affine.scale(-1, 1, 1), Affine.IDENTITY, ShapeDescriptor.FULL);
