@@ -6,6 +6,7 @@ import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.transform.Affine;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -17,12 +18,30 @@ class InteractionContextTest {
         var transform = Similarity.of(turn, 2);
         var view = InteractionContext.map("remote", "face", transform, Vec3d.ZERO, new Vec3d(0, 1.5, 0),
             new Angles.Look(0, 0), new Vec3d(0, 1.5, 2), new ViewPick.Reach(5, 1));
+        assertSame(transform, view.transform());
+        assertEquals(view.entry(), view.affine().point(new Vec3d(0, 1.5, 2)));
         assertEquals(3, view.position().distance(view.eye()), 1e-9);
         assertEquals(4, view.entry().distance(view.eye()), 1e-9);
         assertEquals(0, Angles.direction(view.look().yaw(), view.look().pitch()).distance(Vec3d.UNIT_X), 1e-6);
         assertEquals(new ViewPick.Reach(10, 2), view.reach());
         assertEquals(new ViewPick.Reach(6, 0), view.remaining());
         assertEquals(new Vec3d(0, 1.5, 2), view.toSource(view.entry()));
+    }
+
+    @Test
+    void affineMappingUsesStretchAlongTheRayAndInvertsFeedback() {
+        var transform = Affine.of(1, 0, 3, 9, 0, 2, 0, 4, 0, 0, 4, 0);
+        Vec3d eye = new Vec3d(0, 1, 0);
+        Vec3d entry = new Vec3d(0, 1, 2);
+        var view = InteractionContext.map("destination", "hit", transform, Vec3d.ZERO, eye,
+            new Angles.Look(0, 0), entry, new ViewPick.Reach(5, 1));
+        assertSame(transform, view.affine());
+        assertEquals(transform.point(eye), view.eye());
+        assertEquals(transform.point(Vec3d.ZERO), view.position());
+        assertEquals(new ViewPick.Reach(25, 5), view.reach());
+        assertEquals(new ViewPick.Reach(15, 0), view.remaining());
+        assertEquals(0, view.toSource(view.entry()).distance(entry), 1e-9);
+        assertEquals(0, Angles.direction(view.look().yaw(), view.look().pitch()).distance(new Vec3d(0.6, 0, 0.8)), 1e-6);
     }
 
     @Test

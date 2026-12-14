@@ -13,6 +13,9 @@ import art.arcane.optics.interaction.ViewPick.Reach;
 import art.arcane.optics.interaction.ViewPick.Segment;
 import art.arcane.optics.math.Face;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.shape.ShapeDescriptor;
+import art.arcane.optics.stream.ViewStreamMessage;
+import art.arcane.optics.transform.Affine;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -66,6 +69,59 @@ class ViewPickTest {
             });
         assertEquals(Outcome.EMPTY, pick.outcome());
         assertEquals(0, pick.look().distance(Vec3d.UNIT_X), 1e-12);
+    }
+
+    @Test
+    void animatedPlaneUsesTheLiveRayAndDirectionalStretchWithStableIdentity() {
+        var original = opening(10, 1);
+        assertSame(original, original.withAffine(null));
+        var plane = Affine.translation(0.5, 0.5, 0.5).compose(Affine.scale(1, 1, -1));
+        var toward = Affine.of(0, 0, 3, 8, 0, 2, 0, 0, -1, 0, 0, 1);
+        var sample = new ViewStreamMessage.PortalAffine(7, 90, plane, toward, ShapeDescriptor.FULL);
+        var view = original.withAffine(sample);
+        assertEquals(original.id(), view.id());
+        assertEquals(original.revision(), view.revision());
+        assertSame(original.route(), view.route());
+        var result = ViewPick.trace(EYE, Vec3d.UNIT_Z, REACH, List.of(view), (route, from, to, reach) -> {
+            if (route == null) {
+                assertEquals(new Vec3d(0.5, 0.5, 0.5), to);
+                return EMPTY;
+            }
+            assertEquals(new Vec3d(9.5, 1, 0.5), from);
+            assertEquals(new Vec3d(18.5, 1, 0.5), to);
+            assertEquals(new Reach(9, 3), reach);
+            return new Segment<>(true, "block");
+        });
+        assertEquals(Outcome.HIT, result.outcome());
+        assertEquals(Vec3d.UNIT_X, result.look());
+        assertEquals(result.look(), view.targetLook(Vec3d.UNIT_Z.multiply(2)));
+        assertEquals(new Vec3d(9.5, 1, 0.5), view.targetPoint(result.entry()));
+    }
+
+    @Test
+    void rotatedReadOnlyOpeningBlocksFartherTargetsExceptThroughHoles() {
+        var surface = new ApertureDescriptor(0, 0, 0, Face.N.ordinal(), true, 0, false, 2, 2, new long[]{13},
+            null, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, null);
+        var plane = Affine.of(0, 0, -1, 3, 0, 1, 0, 0, 1, 0, 0, 0);
+        var sample = new ViewStreamMessage.PortalAffine(1, 2, plane, Affine.IDENTITY, ShapeDescriptor.parse("circle"));
+        var barrier = Opening.<String>readOnly(new UUID(0, 1), 8, surface).withAffine(sample);
+        var farther = opening(3, 3).withAffine(new ViewStreamMessage.PortalAffine(2, 2,
+            Affine.translation(1, 0, 0).compose(plane), Affine.IDENTITY, ShapeDescriptor.FULL));
+        var blocked = ViewPick.trace(new Vec3d(0, 0.2, 0.2), Vec3d.UNIT_X, REACH, List.of(farther, barrier),
+            (route, from, to, reach) -> {
+                assertNull(route);
+                assertEquals(3, to.x());
+                return EMPTY;
+            });
+        assertEquals(Outcome.READ_ONLY, blocked.outcome());
+        assertSame(barrier, blocked.opening());
+        for (Vec3d eye : List.of(new Vec3d(0, -0.2, 0.2), new Vec3d(0, 0.9, 0.9))) {
+            var pick = ViewPick.trace(eye, Vec3d.UNIT_X, REACH, List.of(barrier, farther), (r, a, b, d) -> EMPTY);
+            assertEquals(Outcome.EMPTY, pick.outcome());
+            assertSame(farther, pick.opening());
+        }
+        assertEquals(Outcome.LOCAL, ViewPick.trace(new Vec3d(4, 0.2, 0.2), Vec3d.UNIT_X.negate(), REACH,
+            List.of(barrier), (r, a, b, d) -> fail()).outcome());
     }
 
     @Test

@@ -6,18 +6,67 @@ import java.util.UUID;
 import art.arcane.optics.aperture.ApertureDescriptor;
 import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalPose;
+import art.arcane.optics.stream.ViewStreamMessage;
+import art.arcane.optics.transform.Affine;
 
 /** A single hop. A captured miss must never be retried behind the source opening. */
 public record ViewPick<R, H>(Outcome outcome, Opening<R> opening, Vec3d entry, Vec3d look, H hit) {
     public enum Outcome { LOCAL, HIT, EMPTY, READ_ONLY, UNAVAILABLE }
 
-    public record Opening<R>(UUID id, long revision, ApertureDescriptor surface, Similarity transform, R route) {
+    public record Opening<R>(UUID id, long revision, ApertureDescriptor surface, Similarity transform, R route,
+                             Affine apertureToSource, Affine sourceToDestination) {
+        public Opening(UUID id, long revision, ApertureDescriptor surface, Similarity transform, R route) {
+            this(id, revision, surface, transform, route, null, null);
+        }
+
         public Opening {
             Objects.requireNonNull(id);
             Objects.requireNonNull(surface);
-            if (route != null) {
+            if ((apertureToSource == null) != (sourceToDestination == null)) {
+                throw new IllegalArgumentException("An affine opening needs both plane and travel transforms");
+            }
+            if (route != null && sourceToDestination == null) {
                 Objects.requireNonNull(transform);
             }
+        }
+
+        /** Retain the stable route identity and revision as the aperture animates. */
+        public Opening<R> withAffine(ViewStreamMessage.PortalAffine sample) {
+            if (sample == null) {
+                return this;
+            }
+            ApertureDescriptor shape = surface.shape().equals(sample.shape()) ? surface : surface.withShape(sample.shape());
+            return new Opening<>(id, revision, shape, transform, route, sample.apertureToSource(), sample.sourceToDestination());
+        }
+
+        public Vec3d targetPoint(Vec3d point) {
+            return sourceToDestination == null ? transform.point(point) : sourceToDestination.point(point);
+        }
+
+        public Vec3d targetLook(Vec3d look) {
+            return sourceToDestination == null ? transform.direction(look) : sourceToDestination.vector(look).normalize();
+        }
+
+        private double scale(Vec3d direction) {
+            return sourceToDestination == null ? transform.scale() : sourceToDestination.vector(direction).length();
+        }
+
+        public double crossingFraction(Vec3d from, Vec3d to) {
+            if (apertureToSource == null) {
+                return surface.crossingFraction(from, to);
+            }
+            Affine inverse = apertureToSource.inverse();
+            Vec3d a = inverse.point(from);
+            Vec3d b = inverse.point(to);
+            double side = surface.frontSide() ? 1 : -1;
+            if (!(side * a.z() > 0 && side * b.z() <= 0)) {
+                return Double.POSITIVE_INFINITY;
+            }
+            double fraction = a.z() / (a.z() - b.z());
+            Vec3d local = a.lerp(b, fraction);
+            return PortalPose.Mask.of(surface).contains((local.x() + 1) * 0.5, (local.y() + 1) * 0.5)
+                ? fraction : Double.POSITIVE_INFINITY;
         }
 
         public static <R> Opening<R> readOnly(UUID id, long revision, ApertureDescriptor surface) {
@@ -64,7 +113,7 @@ public record ViewPick<R, H>(Outcome outcome, Opening<R> opening, Vec3d entry, V
         Opening<R> selected = null;
         double nearest = Double.POSITIVE_INFINITY;
         for (Opening<R> opening : openings) {
-            double fraction = opening.surface.crossingFraction(eye, end);
+            double fraction = opening.crossingFraction(eye, end);
             if (fraction < nearest || fraction == nearest && selected != null && opening.id.compareTo(selected.id) < 0) {
                 nearest = fraction;
                 selected = opening;
@@ -84,13 +133,12 @@ public record ViewPick<R, H>(Outcome outcome, Opening<R> opening, Vec3d entry, V
         if (selected.route == null || selected.surface.mirror()) {
             return new ViewPick<>(Outcome.READ_ONLY, selected, entry, direction, null);
         }
-        Similarity transform = selected.transform;
-        Vec3d mapped = transform.direction(direction);
-        Reach remaining = reach.remaining(eye.distance(entry), transform.scale());
+        Vec3d mapped = selected.targetLook(direction);
+        Reach remaining = reach.remaining(eye.distance(entry), selected.scale(direction));
         if (remaining.maximum() <= 0) {
             return new ViewPick<>(Outcome.EMPTY, selected, entry, mapped, null);
         }
-        Segment<H> remote = picker.pick(selected.route, transform.point(entry), transform.point(end), remaining);
+        Segment<H> remote = picker.pick(selected.route, selected.targetPoint(entry), selected.targetPoint(end), remaining);
         Outcome outcome = !remote.available ? Outcome.UNAVAILABLE : remote.hit == null ? Outcome.EMPTY : Outcome.HIT;
         return new ViewPick<>(outcome, selected, entry, mapped, remote.hit);
     }

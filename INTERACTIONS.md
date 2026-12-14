@@ -19,13 +19,18 @@ or unavailable data. It never loads chunks to answer a hover query.
 
 1. Find the nearest opening on the served side using
    [ApertureDescriptor.crossingFraction](src/main/java/art/arcane/optics/aperture/ApertureDescriptor.java).
+   For a moving view, pass the same sample used for drawing to `opening.withAffine(sample)`.
+   The picker tests the ray in aperture coordinates against the shape and open cells.
+   A null sample leaves the static opening unchanged.
    Include visible read-only openings so a farther route cannot win through one.
    Break equal-distance ties by stable route ID.
 2. Trace the local segment up to that opening. A nearer hit or a solid hit on
    the rim wins locally. A closed door remains a local door. With no opening
    on the ray, leave normal targeting alone.
 3. Map the entry point and look through the view's
-   [Similarity](src/main/java/art/arcane/optics/frame/Similarity.java).
+   [Similarity](src/main/java/art/arcane/optics/frame/Similarity.java) or the sample's
+   source-to-destination transform. For a nonuniform transform, the scale is the
+   length of the mapped unit ray.
    For each target kind, the remaining destination range is
    `max(0, reach - distanceToOpening) * scale`. For example, five blocks of
    reach with two spent reaching a 2× opening leaves six destination blocks.
@@ -52,7 +57,9 @@ long the action takes and what completing it does.
 After repeating the pick on the server, build an
 [InteractionContext](src/main/java/art/arcane/optics/interaction/InteractionContext.java)
 from the source actor and the validated opening. The host supplies the destination
-world and target. The context maps the body position, eye, look and entry point.
+world and target. Use the same similarity or affine transform as the validated
+pick. The context maps the body position, eye, look and entry point. Its
+`affine()` accessor works for both kinds of view.
 Use `reach()` for distance checks from the mapped eye and `remaining()` for a
 trace starting at the exit. `toSource(point)` maps a destination event back to
 the listener.

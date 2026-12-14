@@ -115,6 +115,28 @@ public sealed interface ViewStreamMessage {
             }
         }
 
+        /**
+         * Smooth both frames around their centers. Interpolating the travel translation
+         * directly would swing a rotating exit around the world origin. Changes of shape
+         * or handedness snap to the new sample so the opening never passes through zero area.
+         */
+        public PortalAffine interpolate(PortalAffine next, double fraction) {
+            if (portalKey != next.portalKey || !(fraction >= 0 && fraction <= 1)) {
+                throw new IllegalArgumentException("Interpolation needs the same portal and a fraction in [0, 1]");
+            }
+            if (fraction == 0 || this == next) {
+                return this;
+            }
+            if (fraction == 1 || !shape.equals(next.shape) || apertureToSource.reflects() != next.apertureToSource.reflects()
+                || sourceToDestination.reflects() != next.sourceToDestination.reflects()) {
+                return next;
+            }
+            Affine aperture = apertureToSource.lerp(next.apertureToSource, fraction);
+            Affine exit = sourceToDestination.compose(apertureToSource)
+                .lerp(next.sourceToDestination.compose(next.apertureToSource), fraction);
+            return new PortalAffine(portalKey, next.sampleRevision, aperture, exit.compose(aperture.inverse()), shape);
+        }
+
         @Override
         public ViewStreamMessageType type() {
             return ViewStreamMessageType.PORTAL_AFFINE;

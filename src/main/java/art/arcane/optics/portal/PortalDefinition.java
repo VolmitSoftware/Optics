@@ -499,11 +499,11 @@ public final class PortalDefinition implements Endpoint {
             link, metadata);
     }
 
-    private int frameWidth() {
+    int frameWidth() {
         return rightOnColumns ? columns : rows;
     }
 
-    private int frameHeight() {
+    int frameHeight() {
         return rightOnColumns ? rows : columns;
     }
 
