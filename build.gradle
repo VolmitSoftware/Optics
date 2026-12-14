@@ -50,3 +50,12 @@ publishing {
         }
     }
 }
+
+tasks.register('meshCrowdBench', JavaExec) {
+    group = 'verification'
+    description = 'Measures shared terrain delivery to simulated clients. Arguments are viewers, depth and rounds.'
+    dependsOn(tasks.named('testClasses'))
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'art.arcane.optics.stream.MeshCrowdBench'
+    jvmArgs '-Djava.awt.headless=true', '-Dapple.awt.UIElement=true'
+}

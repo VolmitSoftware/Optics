@@ -704,22 +704,7 @@ public final class ViewStreamCodec {
                 out.varint(m.maxResidentSections());
                 out.varint(m.carriedFrom());
             }
-            case ViewStreamMessage.MeshSection m -> {
-                out.varint(m.portalKey());
-                out.i32(m.generation());
-                out.i32(m.sectionX());
-                out.i32(m.sectionY());
-                out.i32(m.sectionZ());
-                out.i32(m.revision());
-                out.varint(m.backingState());
-                BrickCodec.write(out, m.brick());
-                out.u16(m.biomes().palette().size());
-                for (String biome : m.biomes().palette()) {
-                    out.string(biome);
-                    writeBiomeVisual(out, m.biomes().visuals().get(biome));
-                }
-                out.bytes(m.biomes().indices());
-            }
+            case ViewStreamMessage.MeshSection m -> writeMeshSection(out, m, null);
             case ViewStreamMessage.MeshDrop m -> {
                 out.varint(m.portalKey());
                 out.i32(m.generation());
@@ -1145,6 +1130,38 @@ public final class ViewStreamCodec {
             case VIEW_STATS -> new ViewStreamMessage.ViewStats(in.i32(), in.u16(), in.i32(), in.u16(), in.u16(), in.u16(), in.u16());
             case PLATE_REFUSED -> new ViewStreamMessage.PlateRefused(in.varint(), in.i32());
         };
+    }
+
+    // The brick is shared by viewers. Slot, generation, revision and biomes belong to this delivery.
+    byte[] encodeMeshBody(ViewStreamMessage.MeshSection section, byte[] brickBody) throws ViewStreamProtocolException {
+        int fixed = ViewStreamWriter.varintSize(section.portalKey()) + 5 * Integer.BYTES
+            + ViewStreamWriter.varintSize(section.backingState()) + 2 * Short.BYTES;
+        var out = new ViewStreamWriter(fixed + brickBody.length);
+        writeMeshSection(out, section, brickBody);
+        return out.size() == out.rawBuffer().length ? out.rawBuffer() : out.toByteArray();
+    }
+
+    private static void writeMeshSection(ViewStreamWriter out, ViewStreamMessage.MeshSection m, byte[] brickBody)
+        throws ViewStreamProtocolException {
+        out.varint(m.portalKey());
+        out.i32(m.generation());
+        out.i32(m.sectionX());
+        out.i32(m.sectionY());
+        out.i32(m.sectionZ());
+        out.i32(m.revision());
+        out.varint(m.backingState());
+        if (brickBody == null) {
+            BrickCodec.write(out, m.brick());
+        } else {
+            out.u16(m.brick().brickIndex());
+            out.bytes(brickBody);
+        }
+        out.u16(m.biomes().palette().size());
+        for (String biome : m.biomes().palette()) {
+            out.string(biome);
+            writeBiomeVisual(out, m.biomes().visuals().get(biome));
+        }
+        out.bytes(m.biomes().indices());
     }
 
     private static void writeMeshEmpty(ViewStreamWriter out, ViewStreamMessage.MeshEmpty message) throws ViewStreamProtocolException {

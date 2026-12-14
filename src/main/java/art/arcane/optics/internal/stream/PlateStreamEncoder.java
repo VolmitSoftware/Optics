@@ -33,13 +33,13 @@ public final class PlateStreamEncoder<B> {
 
     private final SessionPalette palette;
     private final Function<B, String> stateStrings;
-    private final Map<ViewPlate<B>, EncodedPlate> cache;
+    private final Map<ViewPlate<B>, Encoding> cache;
     private long encodes;
 
     public PlateStreamEncoder(SessionPalette palette, Function<B, String> stateStrings) {
         this.palette = Objects.requireNonNull(palette, "palette");
         this.stateStrings = Objects.requireNonNull(stateStrings, "stateStrings");
-        this.cache = new WeakHashMap<ViewPlate<B>, EncodedPlate>();
+        this.cache = new WeakHashMap<>();
     }
 
     public SessionPalette palette() {
@@ -50,28 +50,34 @@ public final class PlateStreamEncoder<B> {
         return encodes;
     }
 
+    // Keep the lock per plate. Eviction detaches the in-flight result, and unrelated
+    // captures can still encode while the first viewer resolves states and light.
+    private static final class Encoding {
+        private volatile EncodedPlate result;
+    }
+
     public EncodedPlate cached(ViewPlate<B> plate) {
         synchronized (cache) {
-            return cache.get(plate);
+            Encoding encoding = cache.get(plate);
+            return encoding == null ? null : encoding.result;
         }
     }
 
     public EncodedPlate encode(ViewPlate<B> plate, BrickLightSource light, boolean blockEntities) {
+        Encoding encoding;
         synchronized (cache) {
-            EncodedPlate cached = cache.get(plate);
-            if (cached != null) {
-                return cached;
-            }
+            encoding = cache.computeIfAbsent(plate, ignored -> new Encoding());
         }
-        EncodedPlate encoded = encodeFresh(plate, light == null ? BrickLightSource.NONE : light, blockEntities);
-        synchronized (cache) {
-            EncodedPlate raced = cache.get(plate);
-            if (raced != null) {
-                return raced;
-            }
-            cache.put(plate, encoded);
+        EncodedPlate ready = encoding.result;
+        if (ready != null) {
+            return ready;
         }
-        return encoded;
+        synchronized (encoding) {
+            if (encoding.result == null) {
+                encoding.result = encodeFresh(plate, light == null ? BrickLightSource.NONE : light, blockEntities);
+            }
+            return encoding.result;
+        }
     }
 
     public void forget(ViewPlate<B> plate) {

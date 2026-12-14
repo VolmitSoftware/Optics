@@ -51,6 +51,7 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
     final Map<BlockBox, ViewPlate<String>> meshPlates = new HashMap<BlockBox, ViewPlate<String>>();
     /** When set, section plates come from this cache, built by a job that completes when it is scheduled, and leases are its own. */
     ViewPlateCache<String, String> plateCache;
+    BiFunction<ViewPlateKey, BlockBox, ViewPlate<String>> plateFactory = PlateTestFixtures::empty;
     int openLeases;
     int standbyCalls;
     int geometryCalls;
@@ -154,7 +155,7 @@ final class FakeEndpoints implements ViewStreamEndpoints<String, String> {
 
                 @Override
                 public ViewPlate<String> result() {
-                    return PlateTestFixtures.empty(key, clip);
+                    return plateFactory.apply(key, clip);
                 }
             });
         }

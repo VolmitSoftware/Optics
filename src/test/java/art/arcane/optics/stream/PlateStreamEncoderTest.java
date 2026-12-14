@@ -18,6 +18,12 @@ import static org.mockito.ArgumentMatchers.anyInt;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -231,6 +237,78 @@ final class PlateStreamEncoderTest {
 
         assertEquals("minecraft:stone", palette.state(encoded.backingState()));
         assertTrue(palette.lookup("minecraft:diamond_block") < 0, "a buried state must never reach the session palette");
+    }
+
+    @Test
+    void simultaneousViewersEncodeEachPlateOnceAndPublishHashesWithTheirSalt() throws Exception {
+        var plate = smallPlate(new SyntheticWorld(18L), false);
+        var encoder = new PlateStreamEncoder<String>(new SessionPalette(), state -> state);
+        int viewers = 128;
+        var ready = new CountDownLatch(viewers);
+        var start = new CountDownLatch(1);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var tasks = new ArrayList<Future<EncodedPlate>>();
+            for (int i = 0; i < viewers; i++) {
+                tasks.add(executor.submit(() -> {
+                    ready.countDown();
+                    start.await();
+                    return encoder.encode(plate, null, true);
+                }));
+            }
+            ready.await();
+            start.countDown();
+            var shared = tasks.getFirst().get();
+            for (var task : tasks) assertSame(shared, task.get());
+            assertEquals(1, encoder.encodes());
+            long[][] hashes = {shared.hashes(19), shared.hashes(20)};
+            var checks = new ArrayList<Future<?>>();
+            for (int i = 0; i < viewers; i++) {
+                int variant = i & 1;
+                checks.add(executor.submit(() -> {
+                    for (int pass = 0; pass < 100; pass++) {
+                        assertArrayEquals(hashes[variant], shared.hashes(19 + variant));
+                    }
+                }));
+            }
+            for (var task : checks) task.get();
+        }
+    }
+
+    @Test
+    void forgettingDuringEncodingCannotRepublishRetiredBytesOrBlockAnotherPlate() throws Exception {
+        var world = new SyntheticWorld(19L);
+        var first = smallPlate(world, false);
+        var second = smallPlate(world, false);
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var pause = new AtomicBoolean(true);
+        var encoder = new PlateStreamEncoder<String>(new SessionPalette(), state -> {
+            if (pause.compareAndSet(true, false)) {
+                entered.countDown();
+                try {
+                    release.await();
+                } catch (InterruptedException interrupted) {
+                    throw new AssertionError(interrupted);
+                }
+            }
+            return state;
+        });
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var encoding = executor.submit(() -> encoder.encode(first, null, true));
+            try {
+                assertTrue(entered.await(10, TimeUnit.SECONDS));
+                var other = executor.submit(() -> encoder.encode(second, null, true));
+                assertSame(other.get(10, TimeUnit.SECONDS), encoder.cached(second));
+                assertNull(encoder.cached(first));
+                encoder.forget(first);
+            } finally {
+                release.countDown();
+            }
+            assertNotNull(encoding.get());
+            assertNull(encoder.cached(first));
+            assertNotNull(encoder.encode(first, null, true));
+            assertEquals(3, encoder.encodes());
+        }
     }
 
     @Test

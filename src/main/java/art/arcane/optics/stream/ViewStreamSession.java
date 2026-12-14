@@ -1602,7 +1602,7 @@ public final class ViewStreamSession<O, B> {
             emitQuietly(List.of(control));
         }
         MeshStream.Ready<B> ready;
-        LinkedHashMap<EmptyBatch<B>, List<ViewStreamMessage.EmptySection>> empties = new LinkedHashMap<>();
+        LinkedHashMap<EmptyBatch<B>, List<ViewStreamMessage.EmptySection>> empties = null;
         while ((ready = mesh.poll(platform.nanoClock().getAsLong())) != null) {
             if (!mesh.current(ready)) {
                 continue;
@@ -1621,6 +1621,9 @@ public final class ViewStreamSession<O, B> {
                     : null;
                 if (empty != null) {
                     if (mesh.delivered(ready)) {
+                        if (empties == null) {
+                            empties = new LinkedHashMap<>();
+                        }
                         empties.computeIfAbsent(new EmptyBatch<B>(ready.slot(), ready.generation()), ignored -> new ArrayList<>()).add(empty);
                     }
                     continue;
@@ -1639,7 +1642,7 @@ public final class ViewStreamSession<O, B> {
                 }
                 List<ViewStreamMessage.PaletteEntry> entries = pendingPalette(encoded.referencedIds());
                 ViewStreamMessage.Palette palette = entries.isEmpty() ? null : new ViewStreamMessage.Palette(entries);
-                byte[] body = registry.codec().encodeBody(section);
+                byte[] body = registry.codec().encodeMeshBody(section, encoded.body(0));
                 int bytes = body.length + ViewStreamLimits.S2C_HEADER_BYTES
                     + (palette == null ? 0 : registry.codec().encodeBody(palette).length + ViewStreamLimits.S2C_HEADER_BYTES);
                 if (bytes > MeshStream.SECTION_RESERVATION_BYTES) {
@@ -1663,6 +1666,9 @@ public final class ViewStreamSession<O, B> {
                 platform.warnings().accept("View stream mesh transfer failed for player " + playerId + ", endpoint " + ready.slot().portalId
                     + ", generation " + ready.generation() + ", section " + ready.coordinate() + ", frame limit " + splitter.maxFrameBytes(), failure);
             }
+        }
+        if (empties == null) {
+            return;
         }
         for (Map.Entry<EmptyBatch<B>, List<ViewStreamMessage.EmptySection>> batch : empties.entrySet()) {
             ViewStreamSlot<B> slot = batch.getKey().slot();

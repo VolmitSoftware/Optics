@@ -38,7 +38,7 @@ public final class ViewPlate<B> {
     private final PlateEnvironment environment;
     private final BlockBox reach;
     private volatile long lastUsedNanos;
-    private volatile boolean indexed;
+    private final ChangeWatch watch;
     private volatile LongOpenHashSet dirtyChunks;
 
     public ViewPlate(ViewPlateKey key,
@@ -82,6 +82,7 @@ public final class ViewPlate<B> {
         this.minChunkZ = minChunkZ;
         this.maxChunkX = maxChunkX;
         this.maxChunkZ = maxChunkZ;
+        watch = new ChangeWatch(new ChangeRegion(destinationWorldId, trackerVersion, minChunkX, minChunkZ, maxChunkX, maxChunkZ));
         this.bytes = Math.max(BASE_BYTES, bytes) + (environment == null ? 0 : environment.bytes());
         this.environment = environment;
     }
@@ -135,7 +136,12 @@ public final class ViewPlate<B> {
     }
 
     public ChangeRegion changeRegion() {
-        return new ChangeRegion(destinationWorldId, trackerVersion, minChunkX, minChunkZ, maxChunkX, maxChunkZ);
+        return watch.region;
+    }
+
+    /** Small shared handle that lets an observer check for edits without keeping the terrain alive. */
+    public ChangeWatch changeWatch() {
+        return watch;
     }
 
     public LongSet dirtyChunks() {
@@ -153,11 +159,11 @@ public final class ViewPlate<B> {
 
     /** Whether a cache's dirt index records this plate's changes as they happen; once out of a cache it no longer does. */
     public boolean indexed() {
-        return indexed;
+        return watch.indexed;
     }
 
     void indexed(boolean indexed) {
-        this.indexed = indexed;
+        watch.indexed = indexed;
     }
 
     /** Whether changes in the destination can dirty this plate: it was built against a tracker version over real chunks. */
@@ -237,6 +243,7 @@ public final class ViewPlate<B> {
         LongOpenHashSet merged = current == null ? new LongOpenHashSet(chunks) : new LongOpenHashSet(current);
         merged.addAll(chunks);
         dirtyChunks = merged;
+        watch.changed = true;
     }
 
     synchronized void markDirty(long chunk) {
@@ -247,6 +254,7 @@ public final class ViewPlate<B> {
         LongOpenHashSet merged = current == null ? new LongOpenHashSet() : new LongOpenHashSet(current);
         merged.add(chunk);
         dirtyChunks = merged;
+        watch.changed = true;
     }
 
     boolean collectTracked(WorldChangeTracker tracker, LongCollection out) {
@@ -316,6 +324,20 @@ public final class ViewPlate<B> {
             int minZ = sectionZ << 4;
             return minX <= reach.maxX() && minX + 15 >= reach.minX() && minY <= reach.maxY() && minY + 15 >= reach.minY()
                 && minZ <= reach.maxZ() && minZ + 15 >= reach.minZ();
+        }
+    }
+
+    public static final class ChangeWatch {
+        private final ChangeRegion region;
+        private volatile boolean indexed;
+        private volatile boolean changed;
+
+        private ChangeWatch(ChangeRegion region) {
+            this.region = region;
+        }
+
+        public boolean dirty(WorldChangeTracker tracker) {
+            return changed || !indexed && region.dirty(tracker);
         }
     }
 

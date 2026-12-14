@@ -18,8 +18,8 @@ public final class EncodedPlate {
     private final int[] referencedIds;
     private final long totalBytes;
     private final int[] kindCounts;
-    private volatile long saltedFor;
-    private volatile long[] saltedHashes;
+    private record SaltedHashes(long salt, long[] hashes) {}
+    private volatile SaltedHashes saltedHashes;
 
     public EncodedPlate(PlateSectionBox sections, BlockBox cells, int backingState, Brick[] bricks, byte[][] bodies, int[] referencedIds,
                  int[] kindCounts) {
@@ -78,16 +78,15 @@ public final class EncodedPlate {
     }
 
     public long[] hashes(long salt) {
-        long[] cached = saltedHashes;
-        if (cached != null && saltedFor == salt) {
-            return cached;
+        SaltedHashes cached = saltedHashes;
+        if (cached != null && cached.salt() == salt) {
+            return cached.hashes();
         }
         long[] hashes = new long[bodies.length];
         for (int i = 0; i < bodies.length; i++) {
             hashes[i] = XxHash64.hash(bodies[i], 0, bodies[i].length, salt);
         }
-        saltedFor = salt;
-        saltedHashes = hashes;
+        saltedHashes = new SaltedHashes(salt, hashes);
         return hashes;
     }
 

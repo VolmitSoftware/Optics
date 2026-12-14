@@ -29,6 +29,31 @@ final class ViewStreamCodecRoundTripTest {
     private static final int SHAPE_LENGTH_OFFSET = 29;
 
     @Test
+    void sharedSectionPayloadMatchesIndependentEncodingAcrossViewers() throws ViewStreamProtocolException {
+        var codec = ViewStreamFixtures.CODEC;
+        int[] cells = new int[4096];
+        for (int i = 0; i < cells.length; i++) cells[i] = i % 127 + 200;
+        byte[] sky = new byte[2048];
+        new java.util.Random(23).nextBytes(sky);
+        Brick terrain = BrickCodec.pack(0, cells).withLight(new byte[2048], sky);
+        Brick entities = terrain.withBlockEntities(new Brick.BlockEntityCell[]{new Brick.BlockEntityCell(34, new byte[]{1, 2, 3})});
+        SectionBiomes biome = new SectionBiomes(List.of("minecraft:ocean", "minecraft:plains"), new byte[SectionBiomes.INDEX_BYTES]);
+        for (var brick : List.of(Brick.empty(0), Brick.single(0, 5), terrain, entities)) {
+            byte[] body = BrickCodec.body(brick);
+            for (var biomes : List.of(SectionBiomes.NONE, biome)) {
+                for (int key : new int[]{1, 127, 128, 65537}) {
+                    var section = new ViewStreamMessage.MeshSection(key, 4, -524288, -31, 803, key, 130, brick, biomes);
+                    byte[] shared = codec.encodeMeshBody(section, body);
+                    assertArrayEquals(codec.encodeBody(section), shared);
+                    for (boolean deflate : List.of(true, false)) {
+                        assertArrayEquals(codec.encodeS2C(section, key, 0, deflate), codec.encodeS2C(section, shared, key, 0, deflate));
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void malformedEntityEventsThrowProtocolErrors() throws ViewStreamProtocolException {
         byte[] swing = ViewStreamFixtures.CODEC.encodeS2C(new ViewStreamMessage.EntityEvent(7, 3, new UUID(12, 34), false, 3, 0), 0, 0);
         for (int animation : new int[]{0, 2, 3, 4, 5}) {

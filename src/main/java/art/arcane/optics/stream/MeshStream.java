@@ -145,6 +145,10 @@ final class MeshStream<B> {
             captures.add(state.capturing.get(state.captureCursor++));
         }
         boolean started = false;
+        // A capture turn can admit many sections. Inspect a clean resident at most once in
+        // the background sweep, and give nearby edits a chance on the first refresh each turn.
+        state.dirtyRemaining = state.residents.size();
+        state.priorityRemaining = Math.min(16, state.order.size());
         while (!yielding && admissions > 0 && captures.size() < quota && pending + inFlight < MAX_IN_FLIGHT && pending < MAX_PENDING_CAPTURES
             && !state.order.isEmpty()) {
             boolean refresh = ++state.captureSequence % 4 == 0;
@@ -194,7 +198,7 @@ final class MeshStream<B> {
             entry.queued = true;
             entry.revision = ++state.revision;
             entry.previous = new WeakReference<ViewPlate<B>>(plate);
-            entry.changeRegion = plate.changeRegion();
+            entry.watch = plate.changeWatch();
             BrickLightSource light = destinationLight ? portals.lightBaseline(player, slot.nestedChild() ? slot.childId : slot.portalId, plate) : BrickLightSource.NONE;
             ready.add(new Ready<B>(slot, state.generation, coordinate, entry.revision, plate, light == null ? BrickLightSource.NONE : light,
                 portals.meshBiomes(player, slot.nestedChild() ? slot.childId : slot.portalId, plate)));
@@ -559,28 +563,29 @@ final class MeshStream<B> {
 
     private Entry<B> refreshEntry(State<B> state, long tick, WorldChangeTracker changes) {
         if (changes != null) {
-            if (++state.refreshSequence % 2 == 0) {
+            if (state.priorityTurn && state.priorityRemaining > 0) {
                 int count = Math.min(16, state.order.size());
-                for (int visited = 0; visited < count; visited++) {
+                while (state.priorityRemaining > 0) {
+                    state.priorityRemaining--;
                     if (state.priorityCursor >= count) {
                         state.priorityCursor = 0;
                     }
                     Entry<B> entry = state.entries.get(state.order.get(state.priorityCursor++).coordinate());
-                    if (dirty(entry, changes)) {
+                    if (dirty(entry, changes) && !state.localSections.contains(entry.coordinate)) {
+                        state.priorityTurn = false;
                         return entry;
                     }
                 }
             }
-            for (int visited = 0; visited < Math.min(64, state.residents.size()); visited++) {
+            state.priorityTurn = true;
+            for (int visited = 0; visited < 64 && state.dirtyRemaining > 0; visited++) {
+                state.dirtyRemaining--;
                 if (state.dirtyLimit == 0 || state.dirtyCursor >= state.dirtyLimit || state.dirtyCursor >= state.residents.size()) {
                     state.dirtyCursor = 0;
                     state.dirtyLimit = state.residents.size();
                 }
                 Entry<B> entry = state.residents.get(state.dirtyCursor++);
-                if (state.localSections.contains(entry.coordinate) || !state.wants(entry.coordinate) || entry.awaiting || entry.queued || entry.pending) {
-                    continue;
-                }
-                if (dirty(entry, changes)) {
+                if (dirty(entry, changes) && state.wants(entry.coordinate) && !state.localSections.contains(entry.coordinate)) {
                     return entry;
                 }
             }
@@ -590,7 +595,8 @@ final class MeshStream<B> {
                 state.cursor = 0;
             }
             Entry<B> entry = state.residents.get(state.cursor++);
-            if (!state.localSections.contains(entry.coordinate) && state.wants(entry.coordinate) && !entry.awaiting && !entry.queued && !entry.pending && tick - entry.checkedTick >= 20) {
+            if (tick - entry.checkedTick >= 20 && !entry.awaiting && !entry.queued && !entry.pending
+                && state.wants(entry.coordinate) && !state.localSections.contains(entry.coordinate)) {
                 return entry;
             }
         }
@@ -601,9 +607,7 @@ final class MeshStream<B> {
         if (entry == null || entry.awaiting || entry.queued || entry.pending) {
             return false;
         }
-        ViewPlate<B> previous = entry.previous.get();
-        return previous != null && (previous.dirty() || !previous.indexed() && previous.changeRegion().dirty(changes))
-            || previous == null && entry.changeRegion != null && entry.changeRegion.dirty(changes);
+        return entry.watch != null && entry.watch.dirty(changes);
     }
 
     /** Leases the plate's key for the entry, so the cache keeps the section's plate while the view holds the section. */
@@ -668,7 +672,9 @@ final class MeshStream<B> {
         private int dirtyCursor;
         private int dirtyLimit;
         private int priorityCursor;
-        private int refreshSequence;
+        private int priorityRemaining;
+        private boolean priorityTurn = true;
+        private int dirtyRemaining;
         private int initialCursor;
         private int captureCursor;
         private int captureSequence;
@@ -698,7 +704,7 @@ final class MeshStream<B> {
         private WeakReference<ViewPlate<B>> previous = new WeakReference<ViewPlate<B>>(null);
         private PlateLease lease = PlateLease.NONE;
         private ViewPlateKey leased;
-        private ViewPlate.ChangeRegion changeRegion;
+        private ViewPlate.ChangeWatch watch;
         private int revision;
         private long checkedTick;
         private long started;

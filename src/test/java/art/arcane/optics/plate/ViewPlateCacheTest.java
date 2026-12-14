@@ -24,6 +24,34 @@ final class ViewPlateCacheTest {
     private static final UUID WORLD = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
 
     @Test
+    void sharedChangeWatchesTrackExactReachThenFallBackToTheTrackerAfterEviction() {
+        WorldChangeTracker tracker = new WorldChangeTracker();
+        var cache = new ViewPlateCache<String, String>(tracker, job -> { });
+        var box = new BlockBox(-16, -48, 32, 16, 16, 16);
+        var key = key("negative");
+        var plate = new ViewPlate<>(key, PlateGrid.<String>empty(), 0L, 0L, WORLD, 0, -1, 2, -1, 2, 4096L, null, box);
+        publish(cache, plate);
+        var watch = plate.changeWatch();
+        assertSame(watch, plate.changeWatch());
+        tracker.markChanged(WORLD, -8, 128, 37);
+        assertFalse(watch.dirty(tracker));
+        tracker.markSectionChanged(WORLD, -1, -3, 2);
+        assertTrue(watch.dirty(tracker));
+        cache.invalidate(key);
+
+        var replacement = new ViewPlate<>(key, PlateGrid.<String>empty(), 0L, 0L, WORLD, tracker.currentVersion(),
+            -1, 2, -1, 2, 4096L, null, box);
+        publish(cache, replacement);
+        var newer = replacement.changeWatch();
+        assertTrue(watch.dirty(tracker));
+        assertFalse(newer.dirty(tracker));
+        cache.invalidate(key);
+        assertFalse(newer.dirty(tracker));
+        tracker.markChanged(WORLD, -5, -45, 37);
+        assertTrue(newer.dirty(tracker));
+    }
+
+    @Test
     void currentReturnsOnlyAPlateWhoseRevisionsMatchAndSchedulesOneRebuildOtherwise() {
         AtomicInteger scheduled = new AtomicInteger();
         ViewPlateCache<String, String> cache = new ViewPlateCache<String, String>(null, job -> scheduled.incrementAndGet());
