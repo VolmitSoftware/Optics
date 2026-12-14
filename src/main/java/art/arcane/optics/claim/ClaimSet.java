@@ -8,6 +8,7 @@ import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 
 import java.util.HashMap;
@@ -250,16 +251,24 @@ public final class ClaimSet<C extends Claim<C>> {
         }
     }
 
-    private void releasePortalState(UUID portalId, LongCollection affected) {
+    /**
+     * Detach a layer without copying its keys. Include the returned keys in the
+     * next staged resolution unless the entire view is being discarded.
+     */
+    public LongSet detachPortal(UUID portalId) {
         PortalClaims<C> existing = portals.remove(portalId);
-        if (existing == null) {
-            return;
-        }
+        if (existing == null) return LongSets.EMPTY_SET;
         solePortal = portals.size() == 1 ? portals.values().iterator().next() : null;
+        return existing.claims.keySet();
+    }
+
+    private void releasePortalState(UUID portalId, LongCollection affected) {
+        LongSet keys = detachPortal(portalId);
+        if (keys.isEmpty()) return;
         if (affected instanceof LongOpenHashSet staged) {
-            staged.ensureCapacity(staged.size() + existing.claims.size());
+            staged.ensureCapacity(staged.size() + keys.size());
         }
-        affected.addAll(existing.claims.keySet());
+        affected.addAll(keys);
     }
 
     public void clear() {
@@ -271,6 +280,11 @@ public final class ClaimSet<C extends Claim<C>> {
         contestedKeys.clear();
         affectedScratch.clear();
         fullBrightWinnerCount = 0;
+    }
+
+    /** Includes staged submissions and releases, even before winners are resolved. */
+    public boolean hasPortals() {
+        return !portals.isEmpty();
     }
 
     public boolean isEmpty() {

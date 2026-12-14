@@ -57,6 +57,29 @@ final class ClaimOwnershipTest {
     }
 
     @Test
+    void detachedKeysSurviveSameFrameReplacementWithoutChangingPublishedWinners() {
+        var original = layer(bright);
+        claims.replacePortalClaims(a, "a", 1, original);
+        var detached = claims.detachPortal(a);
+        assertFalse(claims.hasPortals());
+        assertFalse(claims.isEmpty());
+        assertTrue(claims.detachPortal(a).isEmpty());
+        var staged = new LongOpenHashSet();
+        var next = new Long2ObjectOpenHashMap<Cell>();
+        next.put(0L, dark);
+        next.put(53L, bright);
+        claims.stagePortalClaims(a, "a", 1, next, staged);
+        assertTrue(claims.hasPortals());
+        assertEquals(original.keySet(), detached);
+        staged.addAll(detached);
+        var result = claims.resolveStaged(staged);
+        assertEquals(3, result.getReverts());
+        assertEquals(1, result.getWinnerChanges());
+        assertTrue(result.requiresImmediateLightingUpdate());
+        assertEquals(next, claims.getWinningClaims());
+    }
+
+    @Test
     void firstViewDoesNotPublishReleasedOrUnscheduledKeys() {
         var staged = new LongOpenHashSet();
         claims.stagePortalClaims(a, "a", 1, layer(bright), staged);
