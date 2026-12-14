@@ -30,6 +30,49 @@ final class ClaimOwnershipTest {
     }
 
     @Test
+    void firstViewHonorsStagedRemovalAndIsolatesRepairKeysFromLightKeys() {
+        var staged = new LongOpenHashSet();
+        var view = layer(dark);
+        var updated = layer(bright);
+        updated.remove(-1L);
+        updated.put(42L, dark);
+        claims.stagePortalClaims(a, "a", 1, view, staged);
+        claims.stagePortalDelta(a, "a", 1, new ClaimSet.ClaimDelta<>(view, updated,
+            updated.keySet(), LongSets.singleton(-1L)), staged);
+        assertTrue(claims.isEmpty());
+        var result = claims.resolveStaged(staged);
+        assertTrue(staged.contains(-1L));
+        assertEquals(updated.keySet(), result.getPacketChangeKeys());
+        assertEquals(updated, claims.getWinningClaims());
+        assertEquals(4, result.getWinnerChanges());
+        assertEquals(0, result.getReverts());
+        assertTrue(claims.hasFullBrightClaims());
+        staged.clear();
+        result.getPacketChangeKeys().add(27L);
+        assertEquals(updated.keySet(), result.getDirtyLightingKeys());
+        assertEquals(5, result.getPacketChangeKeys().size());
+        claims.stagePortalRelease(a, staged);
+        assertEquals(4, claims.resolveStaged(staged).getReverts());
+        assertFalse(claims.hasFullBrightClaims());
+    }
+
+    @Test
+    void firstViewDoesNotPublishReleasedOrUnscheduledKeys() {
+        var staged = new LongOpenHashSet();
+        claims.stagePortalClaims(a, "a", 1, layer(bright), staged);
+        claims.stagePortalRelease(a, staged);
+        var other = LongOpenHashSet.of(17L);
+        var view = new Long2ObjectOpenHashMap<Cell>();
+        view.put(17L, dark);
+        claims.stagePortalClaims(b, "b", 1, view, other);
+        assertEquals(0, claims.resolveStaged(staged).getWinnerChanges());
+        assertFalse(claims.hasFullBrightClaims());
+        assertTrue(claims.isEmpty());
+        assertEquals(1, claims.resolveStaged(other).getWinnerChanges());
+        assertTrue(claims.wins(b, 17L, dark));
+    }
+
+    @Test
     void sameValuesDifferentOwnersAndUnresolvedReleasesUseThePublishedWinner() {
         var view = layer(dark);
         claims.replacePortalClaims(a, "a", 2, view);

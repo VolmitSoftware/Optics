@@ -4,6 +4,7 @@ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
+import it.unimi.dsi.fastutil.longs.LongCollection;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -59,10 +60,7 @@ public final class ClaimSet<C extends Claim<C>> {
                            double priorityDistance,
                            Long2ObjectMap<C> claims,
                            LongOpenHashSet stagedKeys) {
-        LongArrayList affected = affectedScratch;
-        affected.clear();
-        replacePortalClaimState(portalId, tieKey, priorityDistance, claims, affected);
-        appendAffectedKeys(affected, stagedKeys);
+        replacePortalClaimState(portalId, tieKey, priorityDistance, claims, stagedKeys);
     }
 
     public Result replacePortalDelta(UUID portalId, String tieKey,
@@ -74,9 +72,7 @@ public final class ClaimSet<C extends Claim<C>> {
 
     public void stagePortalDelta(UUID portalId, String tieKey, double priorityDistance,
                           ClaimDelta<C> delta, LongOpenHashSet stagedKeys) {
-        affectedScratch.clear();
-        replacePortalDeltaState(portalId, tieKey, priorityDistance, delta, affectedScratch);
-        appendAffectedKeys(affectedScratch, stagedKeys);
+        replacePortalDeltaState(portalId, tieKey, priorityDistance, delta, stagedKeys);
     }
 
     public Result releasePortal(UUID portalId) {
@@ -87,14 +83,14 @@ public final class ClaimSet<C extends Claim<C>> {
     }
 
     public void stagePortalRelease(UUID portalId, LongOpenHashSet stagedKeys) {
-        LongArrayList affected = affectedScratch;
-        affected.clear();
-        releasePortalState(portalId, affected);
-        appendAffectedKeys(affected, stagedKeys);
+        releasePortalState(portalId, stagedKeys);
     }
 
     public Result resolveStaged(LongOpenHashSet stagedKeys) {
         prepareWinners();
+        if (solePortal != null && winningClaims.isEmpty() && !stagedKeys.isEmpty()) {
+            return resolveFirstView(stagedKeys);
+        }
         Result result = new Result(stagedKeys.size());
         LongIterator iterator = stagedKeys.iterator();
         while (iterator.hasNext()) {
@@ -103,11 +99,33 @@ public final class ClaimSet<C extends Claim<C>> {
         return result;
     }
 
+    private Result resolveFirstView(LongOpenHashSet stagedKeys) {
+        // With no previous winners, every surviving key changes both the packet
+        // and the light source. Later packet repair must not mutate either input.
+        Result result = new Result(stagedKeys.size());
+        result.packetChangeKeys = stagedKeys.clone();
+        var keys = stagedKeys.iterator();
+        while (keys.hasNext()) {
+            long key = keys.nextLong();
+            C claim = solePortal.claims.get(key);
+            if (claim == null) {
+                result.packetChangeKeys.remove(key);
+                continue;
+            }
+            winningClaims.put(key, claim);
+            if (claim.isFullBright()) fullBrightWinnerCount++;
+        }
+        if (!winningClaims.isEmpty()) defaultOwner = solePortal.portalId;
+        result.winnerChanges = winningClaims.size();
+        result.dirtyLightingKeys = result.packetChangeKeys.clone();
+        return result;
+    }
+
     private void replacePortalClaimState(UUID portalId,
                                          String tieKey,
                                          double priorityDistance,
                                          Long2ObjectMap<C> claims,
-                                         LongArrayList affected) {
+                                         LongCollection affected) {
         if (claims == null || claims.isEmpty()) {
             releasePortalState(portalId, affected);
             return;
@@ -131,6 +149,9 @@ public final class ClaimSet<C extends Claim<C>> {
         // one another, creating long probe chains before the next resize.
         portalClaims.claims.ensureCapacity(claims.size());
         int previousSize = portalClaims.claims.size();
+        // A repeat submission may have no changes. Reserve the large table
+        // only once a differing cell actually needs to be staged.
+        LongOpenHashSet reserve = affected instanceof LongOpenHashSet set ? set : null;
         int carriedOver = 0;
         ObjectIterator<Long2ObjectMap.Entry<C>> incoming = Long2ObjectMaps.fastIterator(claims);
         while (incoming.hasNext()) {
@@ -143,13 +164,20 @@ public final class ClaimSet<C extends Claim<C>> {
             }
             if (!sameClaim(previous, nextClaim)) {
                 portalClaims.claims.put(key, nextClaim);
-                affected.add(key);
-            } else if (priorityChanged && contestedKeys.contains(key)) {
-                affected.add(key);
+            } else if (!priorityChanged || !contestedKeys.contains(key)) {
+                continue;
             }
+            if (reserve != null) {
+                reserve.ensureCapacity(reserve.size() + claims.size());
+                reserve = null;
+            }
+            affected.add(key);
         }
 
         if (carriedOver != previousSize) {
+            if (affected instanceof LongOpenHashSet staged) {
+                staged.ensureCapacity(staged.size() + previousSize - carriedOver);
+            }
             LongIterator existingKeys = portalClaims.claims.keySet().iterator();
             while (existingKeys.hasNext()) {
                 long key = existingKeys.nextLong();
@@ -167,7 +195,7 @@ public final class ClaimSet<C extends Claim<C>> {
     }
 
     private void replacePortalDeltaState(UUID portalId, String tieKey, double priorityDistance,
-                                         ClaimDelta<C> delta, LongArrayList affected) {
+                                         ClaimDelta<C> delta, LongCollection affected) {
         PortalClaims<C> portalClaims = portals.get(portalId);
         if (portalClaims == null || delta.previousClaims() == null
             || portalClaims.submittedClaims != delta.previousClaims()) {
@@ -180,6 +208,9 @@ public final class ClaimSet<C extends Claim<C>> {
         }
         boolean priorityChanged = hasPriorityChanged(portalClaims, tieKey, priorityDistance);
         portalClaims.claims.ensureCapacity(delta.claims().size());
+        if (affected instanceof LongOpenHashSet staged) {
+            staged.ensureCapacity(staged.size() + delta.changedKeys().size() + delta.removedKeys().size());
+        }
         LongIterator removed = delta.removedKeys().iterator();
         while (removed.hasNext()) {
             long key = removed.nextLong();
@@ -219,12 +250,15 @@ public final class ClaimSet<C extends Claim<C>> {
         }
     }
 
-    private void releasePortalState(UUID portalId, LongArrayList affected) {
+    private void releasePortalState(UUID portalId, LongCollection affected) {
         PortalClaims<C> existing = portals.remove(portalId);
         if (existing == null) {
             return;
         }
         solePortal = portals.size() == 1 ? portals.values().iterator().next() : null;
+        if (affected instanceof LongOpenHashSet staged) {
+            staged.ensureCapacity(staged.size() + existing.claims.size());
+        }
         affected.addAll(existing.claims.keySet());
     }
 
@@ -435,14 +469,6 @@ public final class ClaimSet<C extends Claim<C>> {
         } else if (portalClaims.losingKeys.remove(key)) {
             portalClaims.restoredKeys.add(key);
             portalClaims.displacedKeys.remove(key);
-        }
-    }
-
-    private static void appendAffectedKeys(LongArrayList affected, LongOpenHashSet stagedKeys) {
-        int affectedCount = affected.size();
-        stagedKeys.ensureCapacity(affectedCount);
-        for (int i = 0; i < affectedCount; i++) {
-            stagedKeys.add(affected.getLong(i));
         }
     }
 
