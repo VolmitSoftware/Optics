@@ -737,6 +737,7 @@ public final class ViewStreamSession<O, B> {
         // A new geometry revision clears the client's affine state even if the pose is unchanged.
         slot.needFullScene = true;
         slot.affine = null;
+        slot.destinationToMesh = null;
         slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(geometry, slot.coating, slot.style, metadata);
     }
 
@@ -880,6 +881,13 @@ public final class ViewStreamSession<O, B> {
                 mesh.remove(slot.key);
                 return Refresh.REJECT;
             }
+            changed |= refreshAffine(slot, serverTick);
+            ViewStreamMessage.Environment environment = platform.scene().environment(player, slot.portalId, slot.key, serverTick, slot.needFullScene);
+            if (environment != null) {
+                slot.destinationToMesh = environment.environment().transform();
+                inbox.add(new Scene<>(slot, environment));
+                changed = true;
+            }
             try {
                 changed |= mesh.refresh(slot, portals, player, serverTick, platform.nanoClock().getAsLong(),
                     true, portals.meshEye(player, slot.portalId));
@@ -974,17 +982,9 @@ public final class ViewStreamSession<O, B> {
             }
         }
         boolean fullScene = slot.needFullScene;
-        boolean meshView = meshEnabled();
-        if (meshView) {
+        if (slot.effects && meshEnabled()) {
             // Emitters can be visible before a projection has a terrain stream.
             queued |= refreshAffine(slot, serverTick);
-        }
-        if (!slot.effects && meshView) {
-            ViewStreamMessage.Environment environment = platform.scene().environment(player, slot.portalId, slot.key, serverTick, fullScene);
-            if (environment != null) {
-                inbox.add(new Scene<B>(slot, environment));
-                queued = true;
-            }
         }
         slot.needFullScene = false;
         if (effectsSelected(sessionCaps)) {
@@ -1176,6 +1176,7 @@ public final class ViewStreamSession<O, B> {
             ViewStreamMessage.Environment environment = platform.scene().nestedEnvironment(player, slot.contextId, childId, child.key,
                 serverTick, child.needFullScene);
             if (environment != null) {
+                child.destinationToMesh = environment.environment().transform();
                 inbox.add(new Scene<>(child, environment));
                 flags |= NESTED_PLATE;
             }

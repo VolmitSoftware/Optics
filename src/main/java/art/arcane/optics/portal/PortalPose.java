@@ -1,7 +1,6 @@
 package art.arcane.optics.portal;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
-import art.arcane.optics.aperture.AperturePolygon;
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.shape.PlaneShape;
@@ -39,7 +38,7 @@ public record PortalPose(Vec3d center, Quaternion rotation, double width, double
     public static PortalPose of(ApertureDescriptor aperture) {
         int columns = aperture.apertureWidth();
         int rows = aperture.apertureHeight();
-        Vec3d center = AperturePolygon.from(aperture).point(columns * 0.5, rows * 0.5);
+        Vec3d center = aperture.planeCenter();
         return (aperture.frameQuarterTurns() & 1) == 0 ? of(center, aperture.frame(), columns, rows)
             : of(center, aperture.frame(), rows, columns);
     }

@@ -6,6 +6,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Iterator;
 import java.util.Set;
 import java.util.UUID;
@@ -20,6 +21,8 @@ import art.arcane.optics.plate.ViewPlate;
 import art.arcane.optics.plate.ViewPlateKey;
 import art.arcane.optics.math.BlockBox;
 import art.arcane.optics.client.MeshPlan;
+import art.arcane.optics.client.MeshFrustum;
+import art.arcane.optics.frame.OpticTransform;
 
 final class MeshStream<B> {
     static final int SCOPES_PER_TICK = 8;
@@ -95,7 +98,11 @@ final class MeshStream<B> {
             state.reach = reach;
             control.add(new ViewStreamMessage.ContentReach(slot.key, state.generation, reach));
         }
-        if (reached || state.eye == null || tick - state.plannedTick >= 8 && state.eye.distance(eye) > 0.5) {
+        var pose = slot.affine == null ? null : slot.affine.message();
+        if (reached || MeshFrustum.changed(state.eye, eye, state.pose, pose, tick - state.plannedTick)
+            || pose != null && !Objects.equals(state.destinationToMesh, slot.destinationToMesh)) {
+            state.pose = pose;
+            state.destinationToMesh = slot.destinationToMesh;
             replan(state, eye, tick);
         }
         state.localAllowed = portals.localMeshWorld(player, slot.contextId);
@@ -494,7 +501,7 @@ final class MeshStream<B> {
         state.eye = eye;
         state.plannedTick = tick;
         BlockBox planned = MeshPlan.reached(state.geometry, state.bounds, state.reach);
-        state.order = planned.isEmpty() ? List.of() : MeshPlan.visible(state.geometry, planned, eye);
+        state.order = MeshFrustum.visible(state.geometry, planned, eye, state.pose, state.destinationToMesh);
         state.wanted.clear();
         for (MeshPlan.Section section : state.order) {
             state.wanted.add(section.coordinate());
@@ -657,6 +664,8 @@ final class MeshStream<B> {
         private boolean localAllowed;
         private List<MeshPlan.Section> order = new ArrayList<MeshPlan.Section>();
         private Vec3d eye;
+        private ViewStreamMessage.PortalAffine pose;
+        private OpticTransform destinationToMesh;
         private long plannedTick;
         private int cursor;
         private int dirtyCursor;

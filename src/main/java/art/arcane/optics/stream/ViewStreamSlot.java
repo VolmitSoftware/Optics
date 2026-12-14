@@ -5,6 +5,7 @@ import java.util.UUID;
 import java.nio.ByteBuffer;
 
 import art.arcane.optics.aperture.ApertureDescriptor;
+import art.arcane.optics.frame.OpticTransform;
 import art.arcane.optics.aperture.ApertureCoating;
 import art.arcane.optics.render.ViewStyle;
 import art.arcane.optics.internal.stream.EncodedPlate;
@@ -33,6 +34,7 @@ final class ViewStreamSlot<B> {
 
     volatile GeometrySnapshot geometrySnapshot;
     volatile AffineSample affine;
+    OpticTransform destinationToMesh;
     volatile PlateTarget<B> target;
     volatile boolean needFullEntities;
     volatile boolean needFullScene;

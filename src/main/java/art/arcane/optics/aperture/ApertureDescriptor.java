@@ -252,6 +252,16 @@ public record ApertureDescriptor(int originX,
         return origin + 0.5D + (normal.x() + normal.y() + normal.z()) * planeOffset;
     }
 
+    /** Center of the aperture plane, including offsets such as a door on a block edge. */
+    public Vec3d planeCenter() {
+        Frame canonical = Frame.canonical(facingDirection());
+        double[] center = {originX, originY, originZ};
+        center[canonical.getRight().axisIndex()] += apertureWidth * .5;
+        center[canonical.getUp().axisIndex()] += apertureHeight * .5;
+        center[facingDirection().axisIndex()] = planeCoordinate();
+        return Vec3d.of(center);
+    }
+
     public double signedDistance(double x, double y, double z) {
         Face normal = facingDirection();
         return normal.x() * x + normal.y() * y + normal.z() * z

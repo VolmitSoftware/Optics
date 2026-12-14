@@ -1,12 +1,20 @@
 package art.arcane.optics.stream;
 
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
+import art.arcane.optics.client.MeshFrustum;
+import art.arcane.optics.client.MeshPlan;
+import art.arcane.optics.frame.OpticTransform;
+import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.portal.PortalPose;
 import art.arcane.optics.shape.ShapeDescriptor;
 import art.arcane.optics.stream.ViewStreamMessage.Portal;
 import art.arcane.optics.stream.ViewStreamMessage.PortalAffine;
 import art.arcane.optics.transform.Affine;
+import art.arcane.optics.transform.Quaternion;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -95,6 +103,46 @@ class ViewStreamSessionAffineTest {
     }
 
     @Test
+    void turningOnlyTheExitStreamsNewTerrainWithoutMovingTheEyeOrRestartingTheStream() throws ViewStreamProtocolException {
+        var harness = session(0, SessionHarness.NATIVE_CAPS);
+        harness.access.nested.clear();
+        harness.c2sSpacingNanos = 0;
+        harness.client.autoAck = true;
+        var geometry = root.geometry(new SessionPalette()).withDepth(96);
+        harness.access.meshDistance = geometry.depthBlocks();
+        var center = PortalPose.of(geometry).center();
+        var source = new PortalPose(new Vec3d(-120, 70, 1000), Quaternion.IDENTITY, 3, 3);
+        harness.access.eye = source.center().subtract(Vec3d.UNIT_Z.multiply(14));
+        Vec3d offset = new Vec3d(48, 80, -32);
+        scene.grid = OpticTransform.translation(offset.x(), offset.y(), offset.z());
+        Set<MeshPlan.Coordinate> received = new HashSet<>();
+        int cursor = 0;
+        int revision = 0;
+        for (int degrees : new int[]{-43, 43}) {
+            var exit = new PortalPose(center.subtract(offset), Quaternion.axisAngleDegrees(Vec3d.UNIT_Y, degrees), 3, 3);
+            var pose = new PortalAffine(1, ++revision, source.affine(), source.toward(exit, 1), geometry.shape());
+            scene.next = pose;
+            var expected = MeshFrustum.visible(geometry, MeshPlan.bounds(geometry), harness.access.eye, pose, scene.grid)
+                .stream().map(MeshPlan.Section::coordinate).toList();
+            assertFalse(received.containsAll(expected));
+            for (int tick = 0; tick < 120 && !received.containsAll(expected); tick++) {
+                harness.tick();
+                while (cursor < harness.client.received.size()) {
+                    if (harness.client.received.get(cursor++) instanceof ViewStreamMessage.MeshSection section) {
+                        received.add(new MeshPlan.Coordinate(section.sectionX(), section.sectionY(), section.sectionZ()));
+                        var ack = new ViewStreamMessage.MeshAck(section.portalKey(), section.generation(), section.sectionX(),
+                            section.sectionY(), section.sectionZ(), section.revision());
+                        assertEquals(ViewStreamInbound.HANDLED, harness.c2s(ViewStreamFixtures.CODEC.encodeC2S(ack)));
+                    }
+                }
+            }
+            assertTrue(received.containsAll(expected));
+            assertEquals(1, harness.sent(ViewStreamMessageType.MESH_BEGIN));
+            assertTrue(harness.warnings.isEmpty(), harness.warnings.toString());
+        }
+    }
+
+    @Test
     void unnegotiatedViewsNeverRequestAnAffineSample() throws ViewStreamProtocolException {
         var harness = session(0, SessionHarness.NATIVE_CAPS & ~ViewStreamCapability.AFFINE_PORTALS.mask());
         harness.tick();
@@ -122,10 +170,22 @@ class ViewStreamSessionAffineTest {
         boolean animate;
         boolean animateRoot;
         int requests;
+        OpticTransform grid;
+        PortalAffine next;
+
+        @Override
+        public ViewStreamMessage.Environment environment(String observer, UUID endpoint, int key, long tick, boolean full) {
+            return grid != null && full ? new ViewStreamMessage.Environment(key, ViewStreamFixtures.environment().withTransform(grid)) : null;
+        }
 
         @Override
         public PortalAffine affine(String observer, UUID endpoint, int key, long tick, boolean full) {
             requests++;
+            if (grid != null) {
+                PortalAffine update = next;
+                next = null;
+                return update;
+            }
             boolean nested = branch.equals(endpoint);
             assertTrue(nested || root.id.equals(endpoint));
             if (!full && !(nested ? animate : animateRoot)) {

@@ -111,6 +111,16 @@ final class SessionHarness {
                 }
 
                 @Override
+                public ViewStreamMessage.Environment environment(String observer, UUID endpoint, int key, long tick, boolean full) {
+                    return scene.environment(observer, endpoint, key, tick, full);
+                }
+
+                @Override
+                public ViewStreamMessage.Environment nestedEnvironment(String observer, UUID parent, UUID endpoint, int key, long tick, boolean full) {
+                    return scene.nestedEnvironment(observer, parent, endpoint, key, tick, full);
+                }
+
+                @Override
                 public boolean environmentUnavailable(String observer, UUID parent, UUID endpoint, long tick) {
                     return scene.environmentUnavailable(observer, parent, endpoint, tick);
                 }
