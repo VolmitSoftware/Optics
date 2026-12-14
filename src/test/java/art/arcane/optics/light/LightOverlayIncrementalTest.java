@@ -104,7 +104,8 @@ public final class LightOverlayIncrementalTest {
         overlay.refreshBaseline(new LightOverlay.ChunkLight(0, 0, mask, mask, new BitSet(), new BitSet(),
             new byte[][] {sky}, new byte[][] {block}));
         overlay.invalidateChunk(0, 0);
-        overlay.apply(OBSERVER, local, claims, LongSet.of(cell));
+        assertTrue(overlay.hasPendingUpdates());
+        overlay.apply(OBSERVER, local, claims, LongSet.of());
         SectionLight projected = client.get(CellKeys.pack(0, 4, 0));
         assertEquals(15, nibble(projected.sky, 17));
         assertEquals(9, nibble(projected.sky, 18));
@@ -211,6 +212,40 @@ public final class LightOverlayIncrementalTest {
         lighting.apply(OBSERVER, local, claims, LongSet.of());
         assertEquals(1, claims.entryScans);
         assertFalse(lighting.hasPendingUpdates());
+    }
+
+    @Test
+    public void repeatedReplacementsReplayOnlyTheInvalidatedColumnWithoutRescanningWinners() {
+        MutableLightView local = new MutableLightView(3, 4);
+        CountingClaims claims = new CountingClaims();
+        long lower = CellKeys.pack(-1, -13, 16);
+        long upper = CellKeys.pack(-3, 305, 18);
+        long other = CellKeys.pack(0, 10, 16);
+        for (long key : new long[]{lower, upper, other}) claims.put(key, fullBrightClaim());
+        var client = new HashMap<Long, SectionLight>();
+        var overlay = lighting(local, client);
+        overlay.apply(OBSERVER, local, claims, null);
+        assertEquals(3, client.size());
+        client.clear();
+        overlay.invalidateChunk(12, 3);
+        assertFalse(overlay.hasPendingUpdates());
+        overlay.discardChunk(-1, 1);
+        overlay.invalidateChunk(-1, 1);
+        overlay.invalidateChunk(-1, 1);
+        assertTrue(overlay.hasPendingUpdates());
+        overlay.apply(OBSERVER, local, claims, LongSet.of());
+        assertEquals(1, claims.entryScans);
+        assertEquals(2, client.size());
+        assertTrue(client.containsKey(CellKeys.pack(-1, -1, 1)));
+        assertTrue(client.containsKey(CellKeys.pack(-1, 19, 1)));
+        assertFalse(overlay.hasPendingUpdates());
+        client.clear();
+        overlay.invalidateChunk(-1, 1);
+        claims.remove(upper);
+        overlay.apply(OBSERVER, local, claims, LongSet.of(upper));
+        assertEquals(1, claims.entryScans);
+        assertEquals(1, client.size());
+        assertTrue(client.containsKey(CellKeys.pack(-1, -1, 1)));
     }
 
     @Test

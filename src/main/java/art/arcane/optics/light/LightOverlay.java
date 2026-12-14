@@ -299,7 +299,14 @@ public final class LightOverlay<O, B, V extends ContentView<?, ?>> {
     public void invalidateChunk(int chunkX, int chunkZ) {
         long key = CellKeys.chunkKey(chunkX, chunkZ);
         sentChunkSections.remove(key);
-        pendingChunkSections.remove(key);
+        // A replacement invalidates the client's copy, not our membership
+        // index. Sending drains the pending set, so it needs its own copy.
+        IntOpenHashSet current = currentChunkSections.get(key);
+        if (current == null) {
+            pendingChunkSections.remove(key);
+        } else {
+            pendingChunkSections.put(key, current.clone());
+        }
         chunkToSections.remove(key);
         baselineCache.remove(key);
     }
