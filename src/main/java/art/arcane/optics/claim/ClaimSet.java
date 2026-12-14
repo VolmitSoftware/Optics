@@ -94,6 +94,7 @@ public final class ClaimSet<C extends Claim<C>> {
     }
 
     public Result resolveStaged(LongOpenHashSet stagedKeys) {
+        prepareWinners();
         Result result = new Result(stagedKeys.size());
         LongIterator iterator = stagedKeys.iterator();
         while (iterator.hasNext()) {
@@ -125,6 +126,10 @@ public final class ClaimSet<C extends Claim<C>> {
             priorityChanged = hasPriorityChanged(existing, tieKey, priorityDistance);
         }
 
+        // Incoming open-addressed maps iterate in bucket order. Inserting a
+        // large run into a smaller table folds consecutive ranges on top of
+        // one another, creating long probe chains before the next resize.
+        portalClaims.claims.ensureCapacity(claims.size());
         int previousSize = portalClaims.claims.size();
         int carriedOver = 0;
         ObjectIterator<Long2ObjectMap.Entry<C>> incoming = Long2ObjectMaps.fastIterator(claims);
@@ -174,6 +179,7 @@ public final class ClaimSet<C extends Claim<C>> {
             return;
         }
         boolean priorityChanged = hasPriorityChanged(portalClaims, tieKey, priorityDistance);
+        portalClaims.claims.ensureCapacity(delta.claims().size());
         LongIterator removed = delta.removedKeys().iterator();
         while (removed.hasNext()) {
             long key = removed.nextLong();
@@ -319,7 +325,14 @@ public final class ClaimSet<C extends Claim<C>> {
         return candidateTieKey.compareTo(currentTieKey) < 0;
     }
 
+    private void prepareWinners() {
+        if (solePortal != null) {
+            winningClaims.ensureCapacity(solePortal.claims.size());
+        }
+    }
+
     private Result recomputeAffected(LongArrayList affected) {
+        prepareWinners();
         int affectedCount = affected.size();
         Result result = new Result(affectedCount);
         for (int i = 0; i < affectedCount; i++) {
@@ -420,6 +433,7 @@ public final class ClaimSet<C extends Claim<C>> {
 
     private static void appendAffectedKeys(LongArrayList affected, LongOpenHashSet stagedKeys) {
         int affectedCount = affected.size();
+        stagedKeys.ensureCapacity(affectedCount);
         for (int i = 0; i < affectedCount; i++) {
             stagedKeys.add(affected.getLong(i));
         }
