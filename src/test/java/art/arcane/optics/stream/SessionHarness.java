@@ -91,6 +91,11 @@ final class SessionHarness {
                 }
             }, new ViewStreamScene<String>() {
                 @Override
+                public ViewStreamMessage.PortalAffine affine(String observer, UUID endpoint, int key, long tick, boolean full) {
+                    return scene.affine(observer, endpoint, key, tick, full);
+                }
+
+                @Override
                 public long effectCapability() {
                     return TestEffects.CAPABILITY;
                 }

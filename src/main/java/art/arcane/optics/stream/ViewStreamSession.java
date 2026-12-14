@@ -734,6 +734,9 @@ public final class ViewStreamSession<O, B> {
     private void publishGeometry(ViewStreamSlot<B> slot, ApertureDescriptor geometry, ViewStreamEndpoints<O, B> portals) {
         ViewStreamEndpoints.GeometryMetadata metadata = portals.geometryMetadata(player, slot.portalId,
             new ViewStreamEndpoints.GeometryMetadataContext(slot.key, geometry, caps));
+        // A new geometry revision clears the client's affine state even if the pose is unchanged.
+        slot.needFullScene = true;
+        slot.affine = null;
         slot.geometrySnapshot = new ViewStreamSlot.GeometrySnapshot(geometry, slot.coating, slot.style, metadata);
     }
 
@@ -744,7 +747,6 @@ public final class ViewStreamSession<O, B> {
         refreshCosmetics(slot, slot.portalId, portals);
         publishGeometry(slot, geometry, portals);
         slot.needFullEntities = true;
-        slot.needFullScene = true;
         portals.releaseVanilla(player, slot.portalId);
     }
 
@@ -765,7 +767,6 @@ public final class ViewStreamSession<O, B> {
                 slot.geometryStamp = stamp;
                 slot.baseGeometry = geometry;
                 publishGeometry(slot, geometry, portals);
-                slot.needFullScene = true;
                 slots.put(portal, slot);
                 slotList.add(slot);
                 inbox.add(new Attach<B>(slot));
@@ -934,6 +935,22 @@ public final class ViewStreamSession<O, B> {
         return true;
     }
 
+    private boolean refreshAffine(ViewStreamSlot<B> slot, long serverTick) {
+        if (!ViewStreamCapability.AFFINE_PORTALS.in(caps)) {
+            return false;
+        }
+        var sample = platform.scene().affine(player, slot.contextId, slot.key, serverTick, slot.needFullScene);
+        if (sample == null) {
+            return false;
+        }
+        if (sample.portalKey() != slot.key) {
+            throw new IllegalArgumentException("Affine sample key does not match its endpoint");
+        }
+        // Keep only the latest pose while the ACK window holds back its geometry.
+        slot.affine = new ViewStreamSlot.AffineSample(slot.geometrySnapshot, sample);
+        return true;
+    }
+
     private boolean refreshScene(ViewStreamSlot<B> slot, ViewStreamOptions options, long serverTick) {
         long sessionCaps = caps;
         boolean queued = false;
@@ -958,16 +975,7 @@ public final class ViewStreamSession<O, B> {
         }
         boolean fullScene = slot.needFullScene;
         if (!slot.effects && meshEnabled()) {
-            if (ViewStreamCapability.AFFINE_PORTALS.in(sessionCaps)) {
-                ViewStreamMessage.PortalAffine affine = platform.scene().affine(player, slot.portalId, slot.key, serverTick, fullScene);
-                if (affine != null) {
-                    if (affine.portalKey() != slot.key) {
-                        throw new IllegalArgumentException("Affine sample key does not match its endpoint");
-                    }
-                    inbox.add(new Scene<B>(slot, affine));
-                    queued = true;
-                }
-            }
+            queued |= refreshAffine(slot, serverTick);
             ViewStreamMessage.Environment environment = platform.scene().environment(player, slot.portalId, slot.key, serverTick, fullScene);
             if (environment != null) {
                 inbox.add(new Scene<B>(slot, environment));
@@ -1091,7 +1099,6 @@ public final class ViewStreamSession<O, B> {
             if (created) {
                 child = new ViewStreamSlot<>(slot.contextId, nextPortalKey++, false, childId, slot.depth + 1);
                 child.needFullEntities = true;
-                child.needFullScene = true;
             }
             portals.prepareNested(player, child.contextId, slot.contextId, childId);
             long stamp = portals.nestedGeometryRevision(player, slot.contextId, childId);
@@ -1158,6 +1165,9 @@ public final class ViewStreamSession<O, B> {
                         flags |= NESTED_PLATE;
                     }
                 }
+            }
+            if (refreshAffine(child, serverTick)) {
+                flags |= NESTED_PLATE;
             }
             ViewStreamMessage.Environment environment = platform.scene().nestedEnvironment(player, slot.contextId, childId, child.key,
                 serverTick, child.needFullScene);
@@ -1337,14 +1347,18 @@ public final class ViewStreamSession<O, B> {
         ViewStreamSlot.PlateTarget<B> target = slot.target;
         boolean geometryDue = !slot.standby && geometry != null && snapshot != slot.sentSnapshot;
         boolean plateDue = target != null && target.plate() != slot.sentPlate && (slot.standby || slot.announced || geometryDue);
-        if (!geometryDue && !plateDue) {
-            return true;
-        }
-        if (windowFull()) {
+        if ((geometryDue || plateDue) && windowFull()) {
             return false;
         }
         try {
-            stream(slot, geometryDue ? snapshot : null, plateDue ? target : null, now);
+            if (geometryDue || plateDue) {
+                stream(slot, geometryDue ? snapshot : null, plateDue ? target : null, now);
+            }
+            var affine = slot.affine;
+            if (affine != null && affine != slot.sentAffine && affine.geometry() == slot.sentSnapshot) {
+                emit(List.of(affine.message()), false);
+                slot.sentAffine = affine;
+            }
         } catch (ViewStreamProtocolException | IllegalArgumentException | IllegalStateException failure) {
             slot.failed = true;
             cursor.reset();
@@ -1426,6 +1440,7 @@ public final class ViewStreamSession<O, B> {
         }
         if (geometry != null) {
             slot.sentSnapshot = snapshot;
+            slot.sentAffine = null;
             slot.geometryRevision = geometryRevision;
             slot.announced = true;
         }

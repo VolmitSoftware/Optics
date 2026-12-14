@@ -32,6 +32,7 @@ final class ViewStreamSlot<B> {
     EntityFrameTarget entityTarget;
 
     volatile GeometrySnapshot geometrySnapshot;
+    volatile AffineSample affine;
     volatile PlateTarget<B> target;
     volatile boolean needFullEntities;
     volatile boolean needFullScene;
@@ -41,6 +42,7 @@ final class ViewStreamSlot<B> {
     boolean laneAttached;
     boolean announced;
     GeometrySnapshot sentSnapshot;
+    AffineSample sentAffine;
     int geometryRevision;
     ViewPlate<B> sentPlate;
     EncodedPlate sentEncoded;
@@ -116,6 +118,8 @@ final class ViewStreamSlot<B> {
 
     record GeometrySnapshot(ApertureDescriptor geometry, ApertureCoating coating, ViewStyle style, ViewStreamEndpoints.GeometryMetadata metadata) {
     }
+
+    record AffineSample(GeometrySnapshot geometry, ViewStreamMessage.PortalAffine message) {}
 
     record PlateTarget<B>(ViewPlate<B> plate, BrickLightSource light) {
     }
