@@ -4,6 +4,8 @@ package art.arcane.optics.scan;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.function.Supplier;
+import java.util.function.Function;
+import art.arcane.optics.claim.SharedClaims;
 import java.util.function.BiPredicate;
 import art.arcane.optics.internal.occlusion.LocalOccupancy;
 import art.arcane.optics.math.Vec3d;
@@ -59,6 +61,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
     private final Sampler<B, M, W, P, V> sampler;
     private final SampleMemo<B, M, V> memo;
     private final Blackout<B> blackout;
+    private final Function<V, SharedClaims<B, V>> sharedClaims;
     private final ViewOcclusion<B> viewOcclusion;
     private EntityOcclusion<B, V> entityOcclusion;
     private EntityOcclusion<B, V> projectedEntityOcclusion;
@@ -169,6 +172,11 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
     private boolean restartRemoteFootprint;
 
     public CellScan(Context<B, M, W, P, V> context) {
+        this(context, ignored -> null);
+    }
+
+    public CellScan(Context<B, M, W, P, V> context, Function<V, SharedClaims<B, V>> sharedClaims) {
+        this.sharedClaims = sharedClaims;
         this.portal = context.portal();
         this.aperture = context.aperture();
         this.settings = context.settings();
@@ -1215,6 +1223,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
     private final class ScanPass implements LocalOccupancy {
         private V localView;
         private V destView;
+        private final SharedClaims<B, V> shared;
         private P dest;
         private ViewVolume frustum;
         private ViewPlate<B> plate;
@@ -1321,6 +1330,8 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
             blackoutData = blackout.data();
             localView = destination.localView();
             destView = destination.destView();
+            SharedClaims<B, V> pool = sharedClaims.apply(destView);
+            shared = pool != null && pool.belongsTo(destView) ? pool : null;
             dest = destination.dest();
             mirrorMode = destination.mirrorMode();
             mirrorRotationQuarterTurns = destination.mirrorRotationQuarterTurns();
@@ -1901,7 +1912,12 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                             projectedHit = sampler.transformProjectedBlockData(source);
                         }
 
-                        BlockClaim<B, V> nextCell = Sample.project(previousCell, projectedHit, lightView, lightKey, maskAir, blackoutEnabled);
+                        // Only the sampled value is shared. Each observer keeps its own
+                        // visibility, masks, holds, delta baseline and packet state.
+                        BlockClaim<B, V> nextCell = previousCell == null && shared != null
+                            && lightView == destView && !maskAir && !blackoutEnabled
+                            ? shared.sample(projectedHit, lightKey)
+                            : Sample.project(previousCell, projectedHit, lightView, lightKey, maskAir, blackoutEnabled);
                         nextProjected.put(key, nextCell);
                         if (previousCell != null) {
                             retainedClaimCount++;

@@ -21,6 +21,7 @@ import art.arcane.optics.frame.AxisPermutation;
 import art.arcane.optics.state.StateProperties;
 import art.arcane.optics.volume.ViewVolume;
 import art.arcane.optics.claim.BlockClaim;
+import art.arcane.optics.claim.SharedClaims;
 import art.arcane.optics.claim.Blackout;
 import art.arcane.optics.view.BlockStates;
 import art.arcane.optics.scan.CellScan;
@@ -144,6 +145,11 @@ public final class ClientSweepScene {
     }
 
     CellScan<String, String, Object, ScanPortal, SceneView> scanner(boolean blackout) {
+        return scanner(blackout, null);
+    }
+
+    CellScan<String, String, Object, ScanPortal, SceneView> scanner(boolean blackout,
+                                                                 SharedClaims<String, SceneView> claims) {
         StringBlocks blocks = new StringBlocks();
         SampleMemo<String, String, SceneView> memo = new SampleMemo<String, String, SceneView>(blocks, () -> null);
         RecursiveEndpoints<Object, ScanPortal> recursive = new RecursiveEndpoints<Object, ScanPortal>(new NoPortals(),
@@ -154,7 +160,7 @@ public final class ClientSweepScene {
         CellScan.ScanSettings settings = new CellScan.ScanSettings(0, 1.0D, APERTURE_PADDING, false, false, 0, true);
         return new CellScan<>(
             new CellScan.Context<String, String, Object, ScanPortal, SceneView>(localPortal, aperture, sampler, memo, seal,
-                () -> settings));
+                () -> settings), view -> claims);
     }
 
     ApertureDescriptor geometry(boolean frontSide, int blackoutPolicy) {
