@@ -1,6 +1,5 @@
 package art.arcane.optics.claim;
 
-import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 import it.unimi.dsi.fastutil.longs.Long2ObjectMaps;
 import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
@@ -25,29 +24,24 @@ public final class ClaimSet<C extends Claim<C>> {
     }
 
     private final Map<UUID, PortalClaims<C>> portals;
-    private final Long2ObjectOpenHashMap<WinningClaim<C>> winners;
+    // A single portal normally owns the entire view. Store only exceptions to
+    // that owner, retaining UUIDs so a staged release never pins a retired map.
+    private UUID defaultOwner;
+    private final Long2ObjectOpenHashMap<UUID> otherOwners = new Long2ObjectOpenHashMap<>(8);
     private final Long2ObjectOpenHashMap<C> winningClaims;
-    private final Long2IntOpenHashMap claimCounts;
-    private final Long2ObjectOpenHashMap<PortalClaims<C>> singleOwners;
+    private PortalClaims<C> solePortal;
     private final LongOpenHashSet contestedKeys;
     private final LongArrayList affectedScratch;
-    private final LongArrayList staleScratch;
     private final WinnerChoice<C> winnerScratch;
     private int fullBrightWinnerCount;
-    private long generation;
 
     public ClaimSet() {
         this.portals = new HashMap<UUID, PortalClaims<C>>();
-        this.winners = new Long2ObjectOpenHashMap<WinningClaim<C>>(256);
         this.winningClaims = new Long2ObjectOpenHashMap<C>(256);
-        this.claimCounts = new Long2IntOpenHashMap(256);
-        this.singleOwners = new Long2ObjectOpenHashMap<PortalClaims<C>>(256);
         this.contestedKeys = new LongOpenHashSet(16);
         this.affectedScratch = new LongArrayList(256);
-        this.staleScratch = new LongArrayList(64);
         this.winnerScratch = new WinnerChoice<C>();
         this.fullBrightWinnerCount = 0;
-        this.generation = 0L;
     }
 
     public Result replacePortalClaims(UUID portalId,
@@ -124,13 +118,13 @@ public final class ClaimSet<C extends Claim<C>> {
         if (existing == null) {
             portalClaims = new PortalClaims<C>(portalId);
             portals.put(portalId, portalClaims);
+            solePortal = portals.size() == 1 ? portalClaims : null;
             priorityChanged = false;
         } else {
             portalClaims = existing;
             priorityChanged = hasPriorityChanged(existing, tieKey, priorityDistance);
         }
 
-        long passGeneration = ++generation;
         int previousSize = portalClaims.claims.size();
         int carriedOver = 0;
         ObjectIterator<Long2ObjectMap.Entry<C>> incoming = Long2ObjectMaps.fastIterator(claims);
@@ -138,41 +132,33 @@ public final class ClaimSet<C extends Claim<C>> {
             Long2ObjectMap.Entry<C> entry = incoming.next();
             long key = entry.getLongKey();
             C nextClaim = entry.getValue();
-            ClaimSlot<C> slot = portalClaims.claims.get(key);
-            if (slot == null) {
-                incrementClaimCount(key, portalClaims);
-                portalClaims.claims.put(key, new ClaimSlot<C>(key, nextClaim, passGeneration));
+            C previous = portalClaims.claims.get(key);
+            if (previous != null) {
+                carriedOver++;
+            }
+            if (!sameClaim(previous, nextClaim)) {
+                portalClaims.claims.put(key, nextClaim);
                 affected.add(key);
-                continue;
+            } else if (priorityChanged && contestedKeys.contains(key)) {
+                affected.add(key);
             }
-            carriedOver++;
-            slot.generation = passGeneration;
-            if (sameClaim(slot.claim, nextClaim)) {
-                continue;
-            }
-            slot.claim = nextClaim;
-            slot.affectedGeneration = passGeneration;
-            affected.add(key);
         }
 
         if (carriedOver != previousSize) {
-            collectStaleKeys(portalClaims, passGeneration);
-            int staleCount = staleScratch.size();
-            for (int i = 0; i < staleCount; i++) {
-                long key = staleScratch.getLong(i);
-                forgetLosingSlot(portalClaims, portalClaims.claims.remove(key));
-                decrementClaimCount(key, portalClaims);
-                affected.add(key);
+            LongIterator existingKeys = portalClaims.claims.keySet().iterator();
+            while (existingKeys.hasNext()) {
+                long key = existingKeys.nextLong();
+                if (!claims.containsKey(key)) {
+                    existingKeys.remove();
+                    updateLosing(portalClaims, key, false);
+                    affected.add(key);
+                }
             }
         }
 
         portalClaims.tieKey = tieKey;
         portalClaims.priorityDistance = priorityDistance;
         portalClaims.submittedClaims = claims;
-
-        if (priorityChanged && !contestedKeys.isEmpty()) {
-            appendContestedKeys(portalClaims, passGeneration, affected);
-        }
     }
 
     private void replacePortalDeltaState(UUID portalId, String tieKey, double priorityDistance,
@@ -188,17 +174,14 @@ public final class ClaimSet<C extends Claim<C>> {
             return;
         }
         boolean priorityChanged = hasPriorityChanged(portalClaims, tieKey, priorityDistance);
-        long passGeneration = ++generation;
         LongIterator removed = delta.removedKeys().iterator();
         while (removed.hasNext()) {
             long key = removed.nextLong();
             if (delta.claims().containsKey(key)) {
                 continue;
             }
-            ClaimSlot<C> removedSlot = portalClaims.claims.remove(key);
-            if (removedSlot != null) {
-                forgetLosingSlot(portalClaims, removedSlot);
-                decrementClaimCount(key, portalClaims);
+            if (portalClaims.claims.remove(key) != null) {
+                updateLosing(portalClaims, key, false);
                 affected.add(key);
             }
         }
@@ -209,14 +192,10 @@ public final class ClaimSet<C extends Claim<C>> {
             if (nextClaim == null) {
                 continue;
             }
-            ClaimSlot<C> slot = portalClaims.claims.get(key);
-            if (slot == null) {
-                incrementClaimCount(key, portalClaims);
-                portalClaims.claims.put(key, new ClaimSlot<C>(key, nextClaim, passGeneration));
+            if (!sameClaim(portalClaims.claims.get(key), nextClaim)) {
+                portalClaims.claims.put(key, nextClaim);
                 affected.add(key);
-            } else if (!sameClaim(slot.claim, nextClaim)) {
-                slot.claim = nextClaim;
-                slot.affectedGeneration = passGeneration;
+            } else if (priorityChanged && contestedKeys.contains(key)) {
                 affected.add(key);
             }
         }
@@ -224,7 +203,13 @@ public final class ClaimSet<C extends Claim<C>> {
         portalClaims.priorityDistance = priorityDistance;
         portalClaims.submittedClaims = delta.claims();
         if (priorityChanged && !contestedKeys.isEmpty()) {
-            appendContestedKeys(portalClaims, passGeneration, affected);
+            LongIterator contested = contestedKeys.iterator();
+            while (contested.hasNext()) {
+                long key = contested.nextLong();
+                if (!delta.changedKeys().contains(key) && portalClaims.claims.containsKey(key)) {
+                    affected.add(key);
+                }
+            }
         }
     }
 
@@ -233,29 +218,23 @@ public final class ClaimSet<C extends Claim<C>> {
         if (existing == null) {
             return;
         }
-        LongIterator existingIterator = existing.claims.keySet().iterator();
-        while (existingIterator.hasNext()) {
-            long key = existingIterator.nextLong();
-            affected.add(key);
-            decrementClaimCount(key, existing);
-        }
-        existing.claims.clear();
+        solePortal = portals.size() == 1 ? portals.values().iterator().next() : null;
+        affected.addAll(existing.claims.keySet());
     }
 
     public void clear() {
         portals.clear();
-        winners.clear();
+        solePortal = null;
+        defaultOwner = null;
+        otherOwners.clear();
         winningClaims.clear();
-        claimCounts.clear();
-        singleOwners.clear();
         contestedKeys.clear();
         affectedScratch.clear();
-        staleScratch.clear();
         fullBrightWinnerCount = 0;
     }
 
     public boolean isEmpty() {
-        return winners.isEmpty();
+        return winningClaims.isEmpty();
     }
 
     public boolean drainLosingTransitions(UUID portalId, LongSet displaced, LongSet restored, boolean resync) {
@@ -265,7 +244,8 @@ public final class ClaimSet<C extends Claim<C>> {
         }
         boolean drained;
         if (resync) {
-            drained = collectLosingKeys(portalClaims, displaced);
+            displaced.addAll(portalClaims.losingKeys);
+            drained = !portalClaims.losingKeys.isEmpty();
         } else {
             drained = !portalClaims.displacedKeys.isEmpty() || !portalClaims.restoredKeys.isEmpty();
             displaced.addAll(portalClaims.displacedKeys);
@@ -339,31 +319,6 @@ public final class ClaimSet<C extends Claim<C>> {
         return candidateTieKey.compareTo(currentTieKey) < 0;
     }
 
-    private void collectStaleKeys(PortalClaims<C> portalClaims, long passGeneration) {
-        staleScratch.clear();
-        ObjectIterator<ClaimSlot<C>> slotIterator = portalClaims.claims.values().iterator();
-        while (slotIterator.hasNext()) {
-            ClaimSlot<C> slot = slotIterator.next();
-            if (slot.generation == passGeneration) {
-                continue;
-            }
-            staleScratch.add(slot.key);
-        }
-    }
-
-    private void appendContestedKeys(PortalClaims<C> portalClaims, long passGeneration, LongArrayList affected) {
-        LongIterator contestedIterator = contestedKeys.iterator();
-        while (contestedIterator.hasNext()) {
-            long key = contestedIterator.nextLong();
-            ClaimSlot<C> slot = portalClaims.claims.get(key);
-            if (slot == null || slot.affectedGeneration == passGeneration) {
-                continue;
-            }
-            slot.affectedGeneration = passGeneration;
-            affected.add(key);
-        }
-    }
-
     private Result recomputeAffected(LongArrayList affected) {
         int affectedCount = affected.size();
         Result result = new Result(affectedCount);
@@ -374,23 +329,26 @@ public final class ClaimSet<C extends Claim<C>> {
     }
 
     private void recomputeKey(long key, Result result) {
-        WinningClaim<C> previous = winners.get(key);
+        C previous = winningClaims.get(key);
         WinnerChoice<C> choice = chooseWinner(key);
         if (choice.claimCount > 1) {
+            contestedKeys.add(key);
             result.conflicts++;
             markLosingClaimants(key, choice.owner, choice.claim);
-        } else if (choice.owner != null) {
-            updateLosing(choice.owner, choice.owner.claims.get(key), false);
+        } else if (contestedKeys.remove(key) && choice.owner != null) {
+            updateLosing(choice.owner, key, false);
         }
-        PortalClaims<C> nextOwner = choice.owner;
-        if (nextOwner == null) {
+        if (choice.owner == null) {
             if (previous != null) {
-                if (previous.claim.isFullBright()) {
+                if (previous.isFullBright()) {
                     fullBrightWinnerCount--;
                     result.immediateLightingUpdate = true;
                 }
-                winners.remove(key);
+                otherOwners.remove(key);
                 winningClaims.remove(key);
+                if (winningClaims.isEmpty()) {
+                    defaultOwner = null;
+                }
                 result.addPacketChange(key);
                 result.addDirtyLighting(key);
                 result.reverts++;
@@ -398,36 +356,34 @@ public final class ClaimSet<C extends Claim<C>> {
             return;
         }
 
+        UUID nextOwner = choice.owner.portalId;
+        if (defaultOwner == null) {
+            defaultOwner = nextOwner;
+        }
+        UUID previousOwner = otherOwners.isEmpty() ? defaultOwner : otherOwners.getOrDefault(key, defaultOwner);
+        boolean ownerChanged = previous == null || !nextOwner.equals(previousOwner);
+        if (ownerChanged) {
+            if (nextOwner.equals(defaultOwner)) {
+                if (!otherOwners.isEmpty()) otherOwners.remove(key);
+            } else {
+                otherOwners.put(key, nextOwner);
+            }
+        }
         C nextClaim = choice.claim;
-        boolean ownerChanged = previous == null || isDifferentOwner(previous.owner, nextOwner);
-        if (previous != null && previous.claim == nextClaim) {
-            previous.owner = nextOwner;
+        if (previous == nextClaim) {
             if (ownerChanged) {
                 result.winnerChanges++;
             }
             return;
         }
-        boolean dataChanged = previous == null || !previous.claim.sameBlock(nextClaim);
-        boolean lightChanged = previous == null || !previous.claim.sameLightSource(nextClaim);
-        if (previous != null && previous.claim.isFullBright() && !nextClaim.isFullBright()) {
-            result.immediateLightingUpdate = true;
+        boolean dataChanged = previous == null || !previous.sameBlock(nextClaim);
+        boolean lightChanged = previous == null || !previous.sameLightSource(nextClaim);
+        boolean wasBright = previous != null && previous.isFullBright();
+        if (wasBright != nextClaim.isFullBright()) {
+            fullBrightWinnerCount += wasBright ? -1 : 1;
+            result.immediateLightingUpdate |= wasBright;
         }
-        if (previous == null) {
-            winners.put(key, new WinningClaim<C>(nextOwner, nextClaim));
-            winningClaims.put(key, nextClaim);
-            if (nextClaim.isFullBright()) {
-                fullBrightWinnerCount++;
-            }
-        } else {
-            previous.owner = nextOwner;
-            if (previous.claim != nextClaim) {
-                if (previous.claim.isFullBright() != nextClaim.isFullBright()) {
-                    fullBrightWinnerCount += nextClaim.isFullBright() ? 1 : -1;
-                }
-                previous.claim = nextClaim;
-                winningClaims.put(key, nextClaim);
-            }
-        }
+        winningClaims.put(key, nextClaim);
         if (dataChanged) {
             result.addPacketChange(key);
         }
@@ -444,44 +400,22 @@ public final class ClaimSet<C extends Claim<C>> {
         Iterator<PortalClaims<C>> iterator = portals.values().iterator();
         while (iterator.hasNext()) {
             PortalClaims<C> portalClaims = iterator.next();
-            ClaimSlot<C> slot = portalClaims.claims.get(key);
-            if (slot != null && slot.claim != null) {
-                updateLosing(portalClaims, slot, liveWinner && portalClaims != winner);
+            if (portalClaims.claims.containsKey(key)) {
+                updateLosing(portalClaims, key, liveWinner && portalClaims != winner);
             }
         }
     }
 
-    private static <C> void updateLosing(PortalClaims<C> portalClaims, ClaimSlot<C> slot, boolean losing) {
-        if (slot == null || slot.losing == losing) {
-            return;
-        }
-        slot.losing = losing;
+    private static <C> void updateLosing(PortalClaims<C> portalClaims, long key, boolean losing) {
         if (losing) {
-            portalClaims.displacedKeys.add(slot.key);
-            portalClaims.restoredKeys.remove(slot.key);
-        } else {
-            portalClaims.restoredKeys.add(slot.key);
-            portalClaims.displacedKeys.remove(slot.key);
-        }
-    }
-
-    private static <C> void forgetLosingSlot(PortalClaims<C> portalClaims, ClaimSlot<C> slot) {
-        if (slot != null && slot.losing) {
-            updateLosing(portalClaims, slot, false);
-        }
-    }
-
-    private static <C> boolean collectLosingKeys(PortalClaims<C> portalClaims, LongSet out) {
-        boolean any = false;
-        ObjectIterator<ClaimSlot<C>> slots = portalClaims.claims.values().iterator();
-        while (slots.hasNext()) {
-            ClaimSlot<C> slot = slots.next();
-            if (slot.losing) {
-                out.add(slot.key);
-                any = true;
+            if (portalClaims.losingKeys.add(key)) {
+                portalClaims.displacedKeys.add(key);
+                portalClaims.restoredKeys.remove(key);
             }
+        } else if (portalClaims.losingKeys.remove(key)) {
+            portalClaims.restoredKeys.add(key);
+            portalClaims.displacedKeys.remove(key);
         }
-        return any;
     }
 
     private static void appendAffectedKeys(LongArrayList affected, LongOpenHashSet stagedKeys) {
@@ -496,43 +430,32 @@ public final class ClaimSet<C extends Claim<C>> {
         choice.owner = null;
         choice.claim = null;
         choice.claimCount = 0;
-        int storedClaimCount = claimCounts.get(key);
-        if (storedClaimCount <= 0) {
-            return choice;
-        }
-        if (storedClaimCount == 1) {
-            PortalClaims<C> singleOwner = singleOwners.get(key);
-            if (singleOwner != null) {
-                ClaimSlot<C> slot = singleOwner.claims.get(key);
-                if (slot != null && slot.claim != null) {
-                    choice.owner = singleOwner;
-                    choice.claim = slot.claim;
-                    choice.claimCount = 1;
-                    return choice;
-                }
+        if (solePortal != null) {
+            C claim = solePortal.claims.get(key);
+            if (claim != null) {
+                choice.owner = solePortal;
+                choice.claim = claim;
+                choice.claimCount = 1;
             }
+            return choice;
         }
 
         Iterator<PortalClaims<C>> iterator = portals.values().iterator();
         while (iterator.hasNext()) {
             PortalClaims<C> portalClaims = iterator.next();
-            ClaimSlot<C> slot = portalClaims.claims.get(key);
-            if (slot == null || slot.claim == null) {
+            C claim = portalClaims.claims.get(key);
+            if (claim == null) {
                 continue;
             }
             choice.claimCount++;
             if (choice.owner == null
-                || isHigherPriority(portalClaims.priorityDistance, portalClaims.tieKey, slot.claim,
+                || isHigherPriority(portalClaims.priorityDistance, portalClaims.tieKey, claim,
                     choice.owner.priorityDistance, choice.owner.tieKey, choice.claim)) {
                 choice.owner = portalClaims;
-                choice.claim = slot.claim;
+                choice.claim = claim;
             }
         }
         return choice;
-    }
-
-    private static <C extends Claim<C>> boolean isDifferentOwner(PortalClaims<C> previousOwner, PortalClaims<C> nextOwner) {
-        return previousOwner != nextOwner && !previousOwner.portalId.equals(nextOwner.portalId);
     }
 
     private static <C extends Claim<C>> boolean hasPriorityChanged(PortalClaims<C> existing, String tieKey, double priorityDistance) {
@@ -553,55 +476,6 @@ public final class ClaimSet<C extends Claim<C>> {
             && previous.isHeld() == next.isHeld()
             && previous.sameBlock(next)
             && previous.sameLightSource(next);
-    }
-
-    private void incrementClaimCount(long key, PortalClaims<C> owner) {
-        int count = claimCounts.get(key);
-        if (count == 0) {
-            claimCounts.put(key, 1);
-            singleOwners.put(key, owner);
-            return;
-        }
-        if (count == 1) {
-            singleOwners.remove(key);
-        }
-        claimCounts.put(key, count + 1);
-        contestedKeys.add(key);
-    }
-
-    private void decrementClaimCount(long key, PortalClaims<C> removedOwner) {
-        int count = claimCounts.get(key);
-        if (count <= 1) {
-            claimCounts.remove(key);
-            singleOwners.remove(key);
-            return;
-        }
-        if (count == 2) {
-            claimCounts.put(key, 1);
-            contestedKeys.remove(key);
-            PortalClaims<C> remainingOwner = findRemainingOwner(key, removedOwner);
-            if (remainingOwner == null) {
-                singleOwners.remove(key);
-            } else {
-                singleOwners.put(key, remainingOwner);
-            }
-            return;
-        }
-        claimCounts.put(key, count - 1);
-    }
-
-    private PortalClaims<C> findRemainingOwner(long key, PortalClaims<C> removedOwner) {
-        Iterator<PortalClaims<C>> iterator = portals.values().iterator();
-        while (iterator.hasNext()) {
-            PortalClaims<C> portalClaims = iterator.next();
-            if (portalClaims == removedOwner) {
-                continue;
-            }
-            if (portalClaims.claims.containsKey(key)) {
-                return portalClaims;
-            }
-        }
-        return null;
     }
 
     public static final class Result {
@@ -672,35 +546,21 @@ public final class ClaimSet<C extends Claim<C>> {
 
     private static final class PortalClaims<C> {
         private final UUID portalId;
-        private final Long2ObjectOpenHashMap<ClaimSlot<C>> claims;
+        private final Long2ObjectOpenHashMap<C> claims;
         private Long2ObjectMap<C> submittedClaims;
         private String tieKey;
         private double priorityDistance;
+        private final LongOpenHashSet losingKeys = new LongOpenHashSet(8);
         private final LongOpenHashSet displacedKeys;
         private final LongOpenHashSet restoredKeys;
 
         private PortalClaims(UUID portalId) {
             this.portalId = portalId;
-            this.claims = new Long2ObjectOpenHashMap<ClaimSlot<C>>(256);
+            this.claims = new Long2ObjectOpenHashMap<C>(256);
             this.tieKey = portalId.toString();
             this.priorityDistance = 0.0D;
             this.displacedKeys = new LongOpenHashSet(8);
             this.restoredKeys = new LongOpenHashSet(8);
-        }
-    }
-
-    private static final class ClaimSlot<C> {
-        private final long key;
-        private C claim;
-        private long generation;
-        private long affectedGeneration;
-        private boolean losing;
-
-        private ClaimSlot(long key, C claim, long generation) {
-            this.key = key;
-            this.claim = claim;
-            this.generation = generation;
-            this.affectedGeneration = generation;
         }
     }
 
@@ -713,16 +573,6 @@ public final class ClaimSet<C extends Claim<C>> {
             this.owner = null;
             this.claim = null;
             this.claimCount = 0;
-        }
-    }
-
-    private static final class WinningClaim<C> {
-        private PortalClaims<C> owner;
-        private C claim;
-
-        private WinningClaim(PortalClaims<C> owner, C claim) {
-            this.owner = owner;
-            this.claim = claim;
         }
     }
 }
