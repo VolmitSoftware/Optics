@@ -25,7 +25,7 @@ public final class SampleMemo<B, M, V extends ContentView<B, M>> {
 
     private final HashMap<V, Long2ObjectOpenHashMap<Sample<B, V>>> remoteSamples;
     private final HashMap<V, Long2ByteOpenHashMap> occlusion;
-    private final Long2ByteOpenHashMap localAir;
+    private final LocalAirCache localAir;
     private final Long2ByteOpenHashMap localOccupancy;
     private final BlockStates<B, M> blocks;
     private final Supplier<WorldChangeTracker> changeTracker;
@@ -47,7 +47,7 @@ public final class SampleMemo<B, M, V extends ContentView<B, M>> {
     public SampleMemo(BlockStates<B, M> blocks, Supplier<WorldChangeTracker> changeTracker) {
         this.remoteSamples = new HashMap<V, Long2ObjectOpenHashMap<Sample<B, V>>>(4);
         this.occlusion = new HashMap<V, Long2ByteOpenHashMap>(4);
-        this.localAir = new Long2ByteOpenHashMap(1024);
+        this.localAir = new LocalAirCache();
         this.localOccupancy = new Long2ByteOpenHashMap(256);
         this.blocks = Objects.requireNonNull(blocks);
         this.changeTracker = Objects.requireNonNull(changeTracker);
@@ -81,14 +81,13 @@ public final class SampleMemo<B, M, V extends ContentView<B, M>> {
     }
 
     public boolean isLocalAir(V view, int x, int y, int z) {
-        long key = CellKeys.pack(x, y, z);
-        byte known = localAir.get(key);
+        int known = localAir.get(x, y, z);
         if (known != 0) {
             return known == 1;
         }
         M material = view.material(x, y, z);
         boolean air = material != null && blocks.isAir(material);
-        localAir.put(key, air ? (byte) 1 : (byte) 2);
+        localAir.put(x, y, z, air);
         return air;
     }
 
@@ -335,7 +334,7 @@ public final class SampleMemo<B, M, V extends ContentView<B, M>> {
         @Override
         public boolean affectsBlock(int x, int y, int z) {
             long key = CellKeys.pack(x, y, z);
-            byte air = localAir.get(key);
+            int air = localAir.get(x, y, z);
             byte occupancy = localOccupancy.get(key);
             if (air == 0 && occupancy == 0) {
                 return false;
