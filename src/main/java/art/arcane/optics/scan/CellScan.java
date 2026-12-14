@@ -138,6 +138,8 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
     private boolean scanCommitted;
     private int emptyCellSkips;
     private CellMapping scannedMapping;
+    private ScanMode scannedMode;
+    private Long2ObjectOpenHashMap<BlockClaim<B, V>> hiddenByEdit;
     private ScanPass pending;
     private boolean preparedResult;
     private boolean reuseCommittedEntityOcclusion;
@@ -461,6 +463,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
         pending = null;
         preparedResult = false;
         reuseCommittedEntityOcclusion = false;
+        hiddenByEdit = null;
         projectedOcclusionGeometry.clear();
         projectedEntityOcclusion.disable();
         blackoutClaims = 0;
@@ -563,7 +566,14 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
      */
     public ClaimSet.ClaimDelta<BlockClaim<B, V>> patchOpaque(ScanDestination<P, V> destination, LongSet edits,
                                                           BiPredicate<B, B> equivalent) {
+        return patchVisible(destination, edits, equivalent, false);
+    }
+
+    /** Also permit isolated additions and removals if lighting does not require a new pass. */
+    public ClaimSet.ClaimDelta<BlockClaim<B, V>> patchVisible(ScanDestination<P, V> destination, LongSet edits,
+                                                           BiPredicate<B, B> equivalent, boolean allowGeometry) {
         if (!scanCommitted || !completeGeometry || pending != null || preparedResult || scannedBlackout
+            || dropHoldsRequested || holdsExposed || scannedRevealMargin != settings.get().revealMarginDegrees()
             || !heldSince.isEmpty() || hasUnresolvedOcclusion() || remoteFootprint.nested() || edits.isEmpty()
             || scannedLocalView != destination.localView() || scannedDestinationView != destination.destView()
             || scannedLocalRevision != scannedLocalView.getRevision()
@@ -571,6 +581,8 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
             return null;
         }
         var replacements = new Long2ObjectOpenHashMap<BlockClaim<B, V>>(edits.size());
+        int additions = 0;
+        int removals = 0;
         OpticTransform inverse = cellTransform.inverse();
         LongIterator it = edits.iterator();
         while (it.hasNext()) {
@@ -597,16 +609,109 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                 return null;
             }
             B data = scannedDestinationView.sampleBlockData(x, CellKeys.unpackY(remote), z);
-            if (!patchable(old.getData()) || !patchable(data) || !equivalent.test(old.getData(), data)) {
+            if (data == null || memo.blocks().isOccluded(data)) {
                 return null;
             }
+            boolean wasAir = memo.blocks().isAir(memo.blocks().material(old.getData()));
+            boolean nowAir = memo.blocks().isAir(memo.blocks().material(data));
+            if ((!allowGeometry && (wasAir || nowAir)) || (!wasAir && !patchable(old.getData()))
+                || (!nowAir && !patchable(data)) || !equivalent.test(old.getData(), data)) {
+                return null;
+            }
+            if (nowAir) {
+                if (!scannedLocalView.isChunkReady(CellKeys.unpackX(key), CellKeys.unpackZ(key))
+                    || memo.isLocalAir(scannedLocalView, CellKeys.unpackX(key), CellKeys.unpackY(key), CellKeys.unpackZ(key))) {
+                    return null;
+                }
+                data = sampler.air();
+            }
+            if (wasAir && !nowAir) additions++;
+            if (!wasAir && nowAir) removals++;
             if (!old.getData().equals(data)) {
                 replacements.put(key, new BlockClaim<>(data, scannedDestinationView, remote, false, old.getLightingPolicy()));
             }
         }
+        LongSet removed = LongSets.EMPTY_SET;
+        if (additions != 0 || removals != 0) {
+            if ((additions != edits.size() && removals != edits.size())
+                || (scannedMode.buriedCellCulling() && !isolated(edits))) {
+                return null;
+            }
+            if (scannedMode.observerOcclusion()) {
+                removed = updateShadows(edits, replacements, additions > 0);
+                if (removed == null) return null;
+            }
+        }
         projected.putAll(replacements);
         memo.clearDestinationSamples();
-        return new ClaimSet.ClaimDelta<>(projected, projected, replacements.keySet(), LongSets.EMPTY_SET);
+        return new ClaimSet.ClaimDelta<>(projected, projected, replacements.keySet(), removed);
+    }
+
+    // With an air gap around every exposed face, neither the edited blocks nor
+    // their neighbours can change a buried-cell or backing-block classification.
+    private boolean isolated(LongSet edits) {
+        var it = edits.iterator();
+        while (it.hasNext()) {
+            long key = it.nextLong();
+            boolean exposed = false;
+            for (Face side : Face.values()) {
+                int x = CellKeys.unpackX(key) + side.x();
+                int y = CellKeys.unpackY(key) + side.y();
+                int z = CellKeys.unpackZ(key) + side.z();
+                if (edits.contains(CellKeys.pack(x, y, z))) continue;
+                if (!scannedDestinationView.isChunkReady(x, z)) return false;
+                M material = scannedDestinationView.material(x, y, z);
+                if (material == null || !memo.blocks().isAir(material)) return false;
+                exposed = true;
+            }
+            if (!exposed) return false;
+        }
+        return true;
+    }
+
+    // Reuse the exact committed aperture, frustum and sampling decisions. Only
+    // the first group of blockers in an open view, or its complete removal,
+    // qualifies. More complex edits use the full scan. Never publish a partial
+    // shadow when the visibility budget runs out.
+    private LongSet updateShadows(LongSet edits, Long2ObjectOpenHashMap<BlockClaim<B, V>> replacements,
+                                  boolean adding) {
+        if (!losingClaimKeys.isEmpty() || !projectedBlockEntities.isEmpty() || maskedCells != 0) return null;
+        var m = scannedMapping;
+        var normal = committedRemoteFrame.getNormal();
+        if (adding) {
+            if (!projectedOcclusionGeometry.isEmpty() || occlusionRejected != 0 || hiddenByEdit != null) return null;
+            viewOcclusion.setRevealMarginDegrees(scannedRevealMargin);
+            viewOcclusion.beginPass(m.remoteOriginX(), m.remoteOriginY(), m.remoteOriginZ(), normal, edits);
+            var hidden = new Long2ObjectOpenHashMap<BlockClaim<B, V>>();
+            var cells = projected.long2ObjectEntrySet().fastIterator();
+            while (cells.hasNext()) {
+                var entry = cells.next();
+                long remote = entry.getValue().getLightRemoteKey();
+                if (remote == BlockClaim.NO_REMOTE_KEY || entry.getValue().getLightView() != scannedDestinationView) return null;
+                var visibility = viewOcclusion.visibility(scannedDestinationView,
+                    CellKeys.unpackX(remote), CellKeys.unpackY(remote), CellKeys.unpackZ(remote),
+                    scannedRemoteEyeX, scannedRemoteEyeY, scannedRemoteEyeZ);
+                if (visibility == ViewOcclusion.Visibility.UNRESOLVED) return null;
+                if (visibility == ViewOcclusion.Visibility.HIDDEN) {
+                    if (replacements.containsKey(entry.getLongKey()) || hidden.size() >= ViewOcclusion.MAX_HIDDEN_PROOF_CELLS) return null;
+                    hidden.put(entry.getLongKey(), entry.getValue());
+                }
+            }
+            if (scannedDestinationRevision != scannedDestinationView.getRevision()) return null;
+            projectedOcclusionGeometry.addAll(edits);
+            hiddenByEdit = hidden;
+            var keys = hidden.keySet().iterator();
+            while (keys.hasNext()) projected.remove(keys.nextLong());
+        } else {
+            if (hiddenByEdit == null || !projectedOcclusionGeometry.equals(edits)) return null;
+            replacements.putAll(hiddenByEdit);
+            projectedOcclusionGeometry.clear();
+            hiddenByEdit = null;
+        }
+        occlusionRejected = hiddenByEdit == null ? 0 : hiddenByEdit.size();
+        projectedEntityOcclusion.beginPass(scannedDestinationView, m.remoteOriginX(), m.remoteOriginY(), m.remoteOriginZ(),
+            normal, projectedOcclusionGeometry, scannedRemoteEyeX, scannedRemoteEyeY, scannedRemoteEyeZ, scannedRevealMargin);
+        return adding ? hiddenByEdit.keySet() : LongSets.EMPTY_SET;
     }
 
     private boolean patchable(B data) {
@@ -1322,6 +1427,8 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
             forceFullSend = request.forceFullSend();
             refreshObserverVisibility = request.refreshObserverVisibility();
             ScanMode mode = request.mode();
+            scannedMode = mode;
+            hiddenByEdit = null;
             buriedCellCulling = mode.buriedCellCulling();
             plate = request.plate();
             blockEntities = request.blockEntities();
