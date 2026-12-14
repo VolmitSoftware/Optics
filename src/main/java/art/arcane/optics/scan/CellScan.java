@@ -688,8 +688,13 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                 var entry = cells.next();
                 long remote = entry.getValue().getLightRemoteKey();
                 if (remote == BlockClaim.NO_REMOTE_KEY || entry.getValue().getLightView() != scannedDestinationView) return null;
-                var visibility = viewOcclusion.visibility(scannedDestinationView,
-                    CellKeys.unpackX(remote), CellKeys.unpackY(remote), CellKeys.unpackZ(remote),
+                int x = CellKeys.unpackX(remote);
+                int y = CellKeys.unpackY(remote);
+                int z = CellKeys.unpackZ(remote);
+                if (!viewOcclusion.mayBlockCenter(scannedRemoteEyeX, scannedRemoteEyeY, scannedRemoteEyeZ, x, y, z)) {
+                    continue;
+                }
+                var visibility = viewOcclusion.visibility(scannedDestinationView, x, y, z,
                     scannedRemoteEyeX, scannedRemoteEyeY, scannedRemoteEyeZ);
                 if (visibility == ViewOcclusion.Visibility.UNRESOLVED) return null;
                 if (visibility == ViewOcclusion.Visibility.HIDDEN) {

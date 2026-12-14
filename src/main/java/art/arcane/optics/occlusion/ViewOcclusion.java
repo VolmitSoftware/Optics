@@ -128,6 +128,11 @@ public final class ViewOcclusion<B> {
         }
     }
 
+    /** Conservative prefilter for bulk shadow edits. A clipped center ray is a subset of this line. */
+    public boolean mayBlockCenter(double eyeX, double eyeY, double eyeZ, int x, int y, int z) {
+        return eligibleBlockers == null || eligibleOctree.mayBlockCenter(eyeX, eyeY, eyeZ, x, y, z);
+    }
+
     public void restartTraceBudget() {
         opacity.clear();
         voxelSteps = 0;

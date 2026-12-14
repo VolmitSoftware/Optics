@@ -22,6 +22,8 @@ public final class OccupancyOctree {
     private int maxX;
     private int maxY;
     private int maxZ;
+    private double centerX, centerY, centerZ;
+    private double radiusX, radiusY, radiusZ;
 
     public OccupancyOctree() {
         occupiedByLog = new LongOpenHashSet[LEVEL_COUNT];
@@ -66,6 +68,12 @@ public final class OccupancyOctree {
             maxZ = Math.max(maxZ, z);
             occupiedByLog[0].add(cubeKey(x, y, z, MIN_SKIP_LOG));
         }
+        centerX = (minX + maxX + 1.0D) * 0.5D;
+        centerY = (minY + maxY + 1.0D) * 0.5D;
+        centerZ = (minZ + maxZ + 1.0D) * 0.5D;
+        radiusX = centerX - minX;
+        radiusY = centerY - minY;
+        radiusZ = centerZ - minZ;
         indexCells(cells);
         signature = mix(sum ^ Long.rotateLeft(mixed, 7) ^ cells.size());
         for (int level = 1; level < LEVEL_COUNT; level++) {
@@ -137,6 +145,29 @@ public final class OccupancyOctree {
             && Math.min(startX, targetX) <= maxX && Math.max(startX, targetX) >= minX
             && Math.min(startY, targetY) <= maxY && Math.max(startY, targetY) >= minY
             && Math.min(startZ, targetZ) <= maxZ && Math.max(startZ, targetZ) >= minZ;
+    }
+
+    // A segment which misses the entire blocker box cannot be shadowed.
+    // Project onto each axis perpendicular to both the sightline and a box
+    // edge. Expand the box to retain grazing rays and traversal ties.
+    public boolean mayBlockCenter(double eyeX, double eyeY, double eyeZ, int x, int y, int z) {
+        if (empty) return false;
+        double dx = x + 0.5D - eyeX;
+        double dy = y + 0.5D - eyeY;
+        double dz = z + 0.5D - eyeZ;
+        double ax = Math.abs(dx);
+        double ay = Math.abs(dy);
+        double az = Math.abs(dz);
+        double padding = 1.0E-6D + (ax + ay + az) * 1.0E-9D;
+        double rx = radiusX + padding;
+        double ry = radiusY + padding;
+        double rz = radiusZ + padding;
+        double cx = centerX - eyeX;
+        double cy = centerY - eyeY;
+        double cz = centerZ - eyeZ;
+        return Math.abs(dy * cx - dx * cy) <= ay * rx + ax * ry
+            && Math.abs(dz * cy - dy * cz) <= az * ry + ay * rz
+            && Math.abs(dx * cz - dz * cx) <= ax * rz + az * rx;
     }
 
     public int largestEmptyLog(int x, int y, int z) {

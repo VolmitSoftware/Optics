@@ -53,6 +53,35 @@ final class OccupancyOctreeTest {
     }
 
     @Test
+    void shadowBoundsKeepRaysTouchingAnyCornerEvenNearWorldBorders() {
+        var tree = new OccupancyOctree();
+        var cells = new LongOpenHashSet();
+        var random = new java.util.Random(40298);
+        for (int x : new int[] {-29_999_900, 0, 29_999_900}) {
+            for (int y : new int[] {-2048, 0, 2047}) {
+                cells.clear();
+                cells.add(CellKeys.pack(x, y, -x));
+                tree.rebuild(cells);
+                assertFalse(tree.mayBlockCenter(x + 2, y + 2, -x + 2, x + 2, y + 2, -x + 10));
+                assertTrue(tree.mayBlockCenter(x + 0.5, y + 0.5, -x + 0.5, x, y, -x));
+                for (int i = 0; i < 4096; i++) {
+                    int tx = x + random.nextInt(-64, 65);
+                    int ty = Math.max(-2048, Math.min(2047, y + random.nextInt(-64, 65)));
+                    int tz = -x + random.nextInt(-64, 65);
+                    double scale = random.nextDouble(0, 20);
+                    double cx = x + (i & 1);
+                    double cy = y + ((i >> 1) & 1);
+                    double cz = -x + ((i >> 2) & 1);
+                    assertTrue(tree.mayBlockCenter(cx + (cx - tx - 0.5) * scale,
+                        cy + (cy - ty - 0.5) * scale, cz + (cz - tz - 0.5) * scale, tx, ty, tz));
+                }
+            }
+        }
+        tree.rebuild(null);
+        assertFalse(tree.mayBlockCenter(0.5, 0.5, 0.5, 0, 0, 0));
+    }
+
+    @Test
     void emptyVolumeReportsTheLargestSkip() {
         OccupancyOctree octree = new OccupancyOctree();
         octree.rebuild(new LongOpenHashSet());

@@ -19,12 +19,24 @@ final class VisibilityEditTest {
         for (var template : List.of(ClientSweepScene.floorHatch(18, 9), ClientSweepScene.rtpWall(18, 9),
             ClientSweepScene.archedDoor(18, 9))) {
             for (var mode : List.of(ClientSweepScene.OPEN_SCAN, ClientSweepScene.CULLED_SCAN)) {
-                for (int side : new int[]{1, -1}) check(template, mode, side);
+                for (int side : new int[]{1, -1}) check(template, mode, side, 0, 0);
             }
         }
     }
 
-    private void check(ClientSweepScene template, ScanMode mode, int side) {
+    @Test
+    void obliqueEditsMatchFreshScansFromBothSidesOfEachOpening() {
+        var random = new java.util.Random(297);
+        for (var scene : List.of(ClientSweepScene.floorHatch(18, 9), ClientSweepScene.rtpWall(18, 9),
+            ClientSweepScene.archedDoor(18, 9))) {
+            for (int i = 0; i < 12; i++) {
+                check(scene, ClientSweepScene.CULLED_SCAN, i % 2 == 0 ? 1 : -1,
+                    random.nextDouble(-1.2, 1.2), random.nextDouble(-1.2, 1.2));
+            }
+        }
+    }
+
+    private void check(ClientSweepScene template, ScanMode mode, int side, double horizontal, double vertical) {
         var blocks = new HashMap<Long, String>();
         var scene = new ClientSweepScene(template.aperture, template.localFrame, template.remoteFrame,
             template.remoteOrigin, template.depth, template.lateral, (x, y, z) -> ClientSweepScene.STONE,
@@ -35,14 +47,16 @@ final class VisibilityEditTest {
             ClientSweepScene.CULLING_RATIO, ClientSweepScene.APERTURE_PADDING));
         var n = scene.localFrame.getNormal();
         var p = scene.localOrigin;
-        var eye = new Vec3d(p.x() + side * 3 * n.x(), p.y() + side * 3 * n.y(), p.z() + side * 3 * n.z());
+        var right = scene.localFrame.getRight();
+        var up = scene.localFrame.getUp();
+        var eye = new Vec3d(p.x() + side * 3 * n.x() + horizontal * right.x() + vertical * up.x(),
+            p.y() + side * 3 * n.y() + horizontal * right.y() + vertical * up.y(),
+            p.z() + side * 3 * n.z() + horizontal * right.z() + vertical * up.z());
         var volume = fit.fit(scene.aperture, scene.localFrame, eye, scene.depth, scene.lateral);
         scan.run(dest, null, eye, volume, scene.depth, true, false, true, mode, null, false, LodPolicy.NONE);
         scan.commit();
         int initial = scan.claims().size();
         var edits = new LongOpenHashSet();
-        var right = scene.localFrame.getRight();
-        var up = scene.localFrame.getUp();
         for (int x = -1; x <= 1; x++) {
             for (int y = -1; y <= 1; y++) {
                 long key = CellKeys.pack((int) Math.floor(p.x()) - side * 4 * n.x() + x * right.x() + y * up.x(),
