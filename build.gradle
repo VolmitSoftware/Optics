@@ -62,7 +62,7 @@ tasks.register('meshCrowdBench', JavaExec) {
 
 tasks.register('scanCrowdBench', JavaExec) {
     group = 'verification'
-    description = 'Measures shared-plate visibility scans for moving viewers. Arguments are viewers, depth and rounds.'
+    description = 'Measures visibility scans for moving viewers. Pass viewers, depth, rounds and optionally "shared" to reuse destination claims.'
     dependsOn(tasks.named('testClasses'))
     classpath = sourceSets.test.runtimeClasspath
     mainClass = 'art.arcane.optics.client.ScanCrowdBench'

@@ -149,6 +149,39 @@ public final class ViewOcclusionTest {
     }
 
     @Test
+    public void cachedBlockersSurviveBufferGrowthAndResetWhenTheWallMoves() {
+        FakeWorldView view = new FakeWorldView();
+        ViewOcclusion<FakeBlock> occlusion = occlusion();
+        occlusion.setRevealMarginDegrees(1.0);
+        for (int plane : new int[]{3, 4, 3}) {
+            var wall = new LongOpenHashSet();
+            for (int y = -12; y <= 12; y++) {
+                for (int z = -12; z <= 12; z++) wall.add(CellKeys.pack(plane, y, z));
+            }
+            occlusion.beginPass(0.5, 0.5, 0.5, Face.W, wall);
+            var proofs = new HashMap<Long, LongArrayList>();
+            for (int y = -10; y <= 10; y++) {
+                for (int z = -10; z <= 10; z++) {
+                    assertEquals(ViewOcclusion.Visibility.HIDDEN, occlusion.visibility(view, 9, y, z, 0.5, 1.5, 1.5));
+                    var blockers = occlusion.hiddenBlockers();
+                    assertFalse(blockers.isEmpty());
+                    assertTrue(wall.containsAll(blockers));
+                    proofs.put(CellKeys.pack(9, y, z), blockers.clone());
+                }
+            }
+            assertTrue(proofs.values().stream().anyMatch(proof -> proof.size() > 1));
+            occlusion.restartTraceBudget();
+            proofs.forEach((key, expected) -> {
+                assertEquals(ViewOcclusion.Visibility.HIDDEN, occlusion.visibility(view,
+                    CellKeys.unpackX(key), CellKeys.unpackY(key), CellKeys.unpackZ(key), 0.5, 1.5, 1.5));
+                assertEquals(expected, occlusion.hiddenBlockers());
+            });
+            assertEquals(proofs.size(), occlusion.verdictHits());
+            assertEquals(0, occlusion.voxelSteps());
+        }
+    }
+
+    @Test
     public void flatOpaqueWallCullsEverythingBehindItsVisibleSurface() {
         FakeWorldView view = new FakeWorldView();
         fillPlane(view, 2, -2, 4, -2, 4, FakeBlock.STONE);

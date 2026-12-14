@@ -11,6 +11,22 @@ import art.arcane.optics.math.CellKeys;
 
 final class OccupancyOctreeTest {
     @Test
+    void collidingLeafLookupsDoNotHideBlockersAfterMovingAcrossTheOrigin() {
+        var tree = new OccupancyOctree();
+        for (int x : new int[] {0, -32, 32, 0}) {
+            tree.rebuild(LongOpenHashSet.of(CellKeys.pack(x, -1, 0)));
+            for (int step = 0; step < 8; step++) {
+                assertEquals(0, tree.largestEmptyLog(x + step, -8, 7));
+                assertEquals(OccupancyOctree.MAX_SKIP_LOG, tree.largestEmptyLog(x + 64 + step, -8, 7));
+                assertEquals(0, tree.largestEmptyLog(x + step, -1, 0));
+                assertEquals(OccupancyOctree.MAX_SKIP_LOG, tree.largestEmptyLog(x, -1, -64));
+            }
+        }
+        tree.rebuild(null);
+        assertEquals(OccupancyOctree.MAX_SKIP_LOG, tree.largestEmptyLog(0, -1, 0));
+    }
+
+    @Test
     void membershipAndSkipsMatchTheInputThroughDenseSparseAndEmptyRebuilds() {
         OccupancyOctree tree = new OccupancyOctree();
         var random = new java.util.Random(2387);

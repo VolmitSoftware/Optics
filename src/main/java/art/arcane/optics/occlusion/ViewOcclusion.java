@@ -3,7 +3,7 @@ package art.arcane.optics.occlusion;
 import art.arcane.optics.internal.occlusion.OccupancyOctree;
 import it.unimi.dsi.fastutil.longs.Long2ByteOpenHashMap;
 import it.unimi.dsi.fastutil.longs.Long2LongOpenHashMap;
-import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
 import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
@@ -24,9 +24,11 @@ public final class ViewOcclusion<B> {
 
     private static final byte OPEN = 0;
     private static final byte BLOCKED = 1;
-    private static final byte NO_VERDICT = 0;
-    private static final byte VISIBLE_VERDICT = 1;
-    private static final byte HIDDEN_VERDICT = 2;
+    // Positive verdicts are one-based offsets into the contiguous blocker list.
+    private static final int NO_VERDICT = 0;
+    private static final int VISIBLE_VERDICT = -1;
+    private static final int SINGLE_PROOF = -2;
+    private static final int HIDDEN_WITHOUT_PROOF = -3;
     private static final double MIN_TARGET_BOUND = 0.0D;
     private static final double MAX_TARGET_BOUND = 1.0D;
     private static final double PORTAL_PLANE_EPSILON = 1.0E-6D;
@@ -35,8 +37,8 @@ public final class ViewOcclusion<B> {
     private final Long2ByteOpenHashMap opacity;
     private final Long2LongOpenHashMap hiddenBlockerProofs;
     private final LongOpenHashSet currentEyeHiddenProofs;
-    private final Long2ByteOpenHashMap verdicts;
-    private final Long2ObjectOpenHashMap<long[]> verdictBlockers;
+    private final Long2IntOpenHashMap verdicts;
+    private final LongArrayList verdictBlockers;
     private int verdictBlockerLongs;
     private final LongArrayList hiddenBlockers;
     private final BlockStates<B, ?> blocks;
@@ -89,9 +91,9 @@ public final class ViewOcclusion<B> {
         opacity.defaultReturnValue((byte) -1);
         hiddenBlockerProofs = new Long2LongOpenHashMap(256);
         currentEyeHiddenProofs = new LongOpenHashSet(256);
-        verdicts = new Long2ByteOpenHashMap(256);
+        verdicts = new Long2IntOpenHashMap(256);
         verdicts.defaultReturnValue(NO_VERDICT);
-        verdictBlockers = new Long2ObjectOpenHashMap<long[]>(256);
+        verdictBlockers = new LongArrayList();
         verdictBlockerLongs = 0;
         hiddenBlockers = new LongArrayList(8);
         this.blocks = blocks;
@@ -185,32 +187,27 @@ public final class ViewOcclusion<B> {
         if (eligibleBlockers == null) {
             return resolveVisibility(view, targetKey, targetX, targetY, targetZ, eyeX, eyeY, eyeZ);
         }
-        byte cached = verdicts.get(targetKey);
+        int cached = verdicts.get(targetKey);
         if (cached == VISIBLE_VERDICT) {
             verdictHits++;
             return Visibility.VISIBLE;
         }
-        if (cached == HIDDEN_VERDICT) {
+        if (cached != NO_VERDICT) {
             if (!stableRevision(view)) {
                 return Visibility.UNRESOLVED;
             }
             verdictHits++;
-            if (currentEyeHiddenProofs.contains(targetKey)) {
+            if (cached == SINGLE_PROOF) {
                 hiddenBlockers.add(hiddenBlockerProofs.get(targetKey));
-            } else {
-                long[] stored = verdictBlockers.get(targetKey);
-                if (stored != null) {
-                    hiddenBlockers.addElements(0, stored);
-                }
+            } else if (cached > 0) {
+                int count = (int) verdictBlockers.getLong(cached - 1);
+                hiddenBlockers.addElements(0, verdictBlockers.elements(), cached, count);
             }
             return Visibility.HIDDEN;
         }
         Visibility resolved = resolveVisibility(view, targetKey, targetX, targetY, targetZ, eyeX, eyeY, eyeZ);
         if (resolved != Visibility.UNRESOLVED && verdicts.size() < MAX_VERDICT_CELLS) {
-            verdicts.put(targetKey, resolved == Visibility.HIDDEN ? HIDDEN_VERDICT : VISIBLE_VERDICT);
-            if (resolved == Visibility.HIDDEN && !currentEyeHiddenProofs.contains(targetKey)) {
-                rememberVerdictBlockers(targetKey);
-            }
+            verdicts.put(targetKey, resolved == Visibility.VISIBLE ? VISIBLE_VERDICT : rememberVerdictBlockers(targetKey));
         }
         return resolved;
     }
@@ -359,13 +356,18 @@ public final class ViewOcclusion<B> {
         verdictBlockerLongs = 0;
     }
 
-    private void rememberVerdictBlockers(long targetKey) {
+    private int rememberVerdictBlockers(long targetKey) {
+        if (currentEyeHiddenProofs.contains(targetKey)) return SINGLE_PROOF;
         int size = hiddenBlockers.size();
         if (size == 0 || verdictBlockerLongs + size > MAX_VERDICT_BLOCKER_LONGS) {
-            return;
+            return HIDDEN_WITHOUT_PROOF;
         }
-        verdictBlockers.put(targetKey, hiddenBlockers.toLongArray());
+        // Each record starts with its length. Clearing a pass reuses the buffer.
+        verdictBlockers.add(size);
+        int offset = verdictBlockers.size();
+        verdictBlockers.addElements(offset, hiddenBlockers.elements(), 0, size);
         verdictBlockerLongs += size;
+        return offset;
     }
 
     private boolean hasReusableHiddenProof(long targetKey,

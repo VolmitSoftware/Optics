@@ -16,6 +16,8 @@ public final class OccupancyOctree {
     private int length;
     private boolean empty;
     private long signature;
+    private final long[] leafKeys = new long[64];
+    private final byte[] skipByLeaf = new byte[64];
     private int minX;
     private int minY;
     private int minZ;
@@ -38,6 +40,7 @@ public final class OccupancyOctree {
         for (LongOpenHashSet occupied : occupiedByLog) {
             occupied.clear();
         }
+        java.util.Arrays.fill(skipByLeaf, (byte) 0);
         empty = cells == null || cells.isEmpty();
         if (empty) {
             signature = 0L;
@@ -174,14 +177,23 @@ public final class OccupancyOctree {
         if (empty) {
             return MAX_SKIP_LOG;
         }
-        // If this leaf is occupied all of its ancestors are occupied too.
-        if (occupiedByLog[0].contains(cubeKey(x, y, z, MIN_SKIP_LOG))) {
-            return 0;
-        }
+        // Adjacent steps and neighboring rays revisit the same 8³ leaves.
+        // Check the full key to distinguish collisions in the 4 x 4 x 4 cache.
+        int slot = ((x >> MIN_SKIP_LOG) & 3) | (((y >> MIN_SKIP_LOG) & 3) << 2)
+            | (((z >> MIN_SKIP_LOG) & 3) << 4);
+        long leaf = cubeKey(x, y, z, MIN_SKIP_LOG);
+        int cached = skipByLeaf[slot];
+        if (cached != 0 && leafKeys[slot] == leaf) return cached - 1;
+        int skip = findEmptyLog(x, y, z, leaf);
+        leafKeys[slot] = leaf;
+        skipByLeaf[slot] = (byte) (skip + 1);
+        return skip;
+    }
+
+    private int findEmptyLog(int x, int y, int z, long leaf) {
+        if (occupiedByLog[0].contains(leaf)) return 0;
         for (int logSize = MAX_SKIP_LOG; logSize > MIN_SKIP_LOG; logSize--) {
-            if (!occupiedByLog[logSize - MIN_SKIP_LOG].contains(cubeKey(x, y, z, logSize))) {
-                return logSize;
-            }
+            if (!occupiedByLog[logSize - MIN_SKIP_LOG].contains(cubeKey(x, y, z, logSize))) return logSize;
         }
         return MIN_SKIP_LOG;
     }
