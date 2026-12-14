@@ -630,7 +630,7 @@ public final class ViewStreamCodec {
         }
     }
 
-    private static void writeProjection(ViewStreamWriter out, ViewStreamMessage.Projection message) throws ViewStreamProtocolException {
+    static void writeProjection(ViewStreamWriter out, ViewStreamMessage.Projection message) throws ViewStreamProtocolException {
         switch (message) {
             case ViewStreamMessage.Offer m -> {
                 out.u16(m.wire());

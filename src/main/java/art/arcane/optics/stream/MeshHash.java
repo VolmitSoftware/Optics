@@ -16,8 +16,7 @@ public final class MeshHash {
     public static long hash(ViewStreamMessage.MeshSection section, long dictionary) throws ViewStreamProtocolException {
         ViewStreamMessage.MeshSection canonical = new ViewStreamMessage.MeshSection(0, 1, section.sectionX(), section.sectionY(),
             section.sectionZ(), 1, section.backingState(), section.brick(), section.biomes());
-        byte[] content = ViewStreamCodec.projectionBody(canonical);
-        return XxHash64.hash(content, 0, content.length, dictionary);
+        return digest(new ViewStreamWriter(capacity(section.brick())), canonical, dictionary);
     }
 
     public static long resolved(ViewStreamMessage.MeshSection section, long epoch, IntFunction<String> states) throws ViewStreamProtocolException {
@@ -36,19 +35,31 @@ public final class MeshHash {
             dictionary.put(single, 0);
         }
         int next = 0;
-        ViewStreamWriter output = new ViewStreamWriter(1024);
+        ViewStreamWriter output = new ViewStreamWriter(capacity(original));
         output.varint(dictionary.size());
         for (Map.Entry<String, Integer> entry : dictionary.entrySet()) {
             entry.setValue(next++);
             output.string(entry.getKey());
         }
-        Brick.BlockEntityCell[] entities = original.blockEntities().clone();
-        Arrays.sort(entities, Comparator.comparingInt(Brick.BlockEntityCell::cellIndex));
+        Brick.BlockEntityCell[] entities = original.blockEntities();
+        if (entities.length > 1) {
+            entities = entities.clone();
+            Arrays.sort(entities, Comparator.comparingInt(Brick.BlockEntityCell::cellIndex));
+        }
         Brick brick = (palette == null ? Brick.single(0, dictionary.get(single)) : pack(original, palette, dictionary))
             .withLight(original.blockLight(), original.skyLight()).withBlockEntities(entities);
         ViewStreamMessage.MeshSection canonical = new ViewStreamMessage.MeshSection(0, 1, section.sectionX(), section.sectionY(),
             section.sectionZ(), 1, dictionary.get(backing), brick, biomes(section.biomes()));
-        output.bytes(ViewStreamCodec.projectionBody(canonical));
+        return digest(output, canonical, epoch);
+    }
+
+    private static int capacity(Brick brick) {
+        return 256 + brick.packedIndices().length * Long.BYTES;
+    }
+
+    private static long digest(ViewStreamWriter output, ViewStreamMessage.MeshSection canonical, long epoch)
+        throws ViewStreamProtocolException {
+        ViewStreamCodec.writeProjection(output, canonical);
         return XxHash64.hash(output.rawBuffer(), 0, output.size(), epoch);
     }
 

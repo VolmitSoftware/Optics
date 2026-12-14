@@ -19,6 +19,33 @@ import art.arcane.optics.client.MeshPlan;
 
 final class MeshLocalTest {
     @Test
+    void cacheEligibilityTracksTheExactReadySectionAndRechecksClaimsAfterHashing() {
+        Fixture fixture = new Fixture(true, true);
+        var ready = fixture.nextReady(2, 12);
+        var c = ready.coordinate();
+        var claim = new ViewStreamMessage.MeshClaim(c.x(), c.y(), c.z(), Long.MIN_VALUE);
+        var other = new ViewStreamMessage.MeshClaim(c.x(), c.y(), c.z(), 0);
+        var stream = fixture.stream;
+        int generation = ready.generation();
+        assertFalse(stream.hasCacheClaim(ready));
+        assertTrue(stream.cached(new ViewStreamMessage.MeshCached(1, generation, 1, true, List.of(claim))));
+        assertTrue(stream.hasCacheClaim(ready));
+
+        // The client releases then replaces its claim while the encoder is resolving palette IDs.
+        assertTrue(stream.cached(new ViewStreamMessage.MeshCached(1, generation, 2, false, List.of(claim))));
+        assertFalse(stream.hasCacheClaim(ready));
+        assertFalse(stream.reuse(ready, claim.hash()));
+        assertTrue(stream.cached(new ViewStreamMessage.MeshCached(1, generation, 3, true, List.of(other))));
+        assertTrue(stream.hasCacheClaim(ready));
+        assertFalse(stream.reuse(ready, claim.hash()));
+        assertTrue(stream.reuse(ready, other.hash()));
+        assertTrue(stream.acknowledge(new ViewStreamMessage.MeshAck(1, generation, c.x(), c.y(), c.z(), ready.revision())));
+        assertFalse(stream.hasCacheClaim(ready));
+        stream.remove(1);
+        assertFalse(stream.hasCacheClaim(ready));
+    }
+
+    @Test
     void invalidTailLeavesClaimsAndSequenceUntouchedOnBothChannels() {
         Fixture fixture = new Fixture(true, true);
         MeshStream.Ready<String> ready = fixture.nextReady(2, 12);

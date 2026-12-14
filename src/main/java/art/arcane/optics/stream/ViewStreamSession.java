@@ -1627,14 +1627,15 @@ public final class ViewStreamSession<O, B> {
                 }
                 ViewStreamMessage.MeshSection section = new ViewStreamMessage.MeshSection(ready.slot().key, ready.generation(),
                     coordinate.x(), coordinate.y(), coordinate.z(), ready.revision(), encoded.backingState(), encoded.brick(0), ready.biomes());
-                long reuseHash = ViewStreamCapability.MESH_REUSE.in(caps)
-                    ? MeshHash.resolved(section, registry.hashSalt(), registry.palette()::state) : 0L;
-                if (ViewStreamCapability.MESH_REUSE.in(caps) && mesh.reuse(ready, reuseHash)) {
-                    if (mesh.current(ready)) {
-                        emit(List.of(new ViewStreamMessage.MeshReuse(section.portalKey(), section.generation(), section.sectionX(),
-                            section.sectionY(), section.sectionZ(), section.revision(), reuseHash)), false);
+                if (ViewStreamCapability.MESH_REUSE.in(caps) && mesh.hasCacheClaim(ready)) {
+                    long reuseHash = MeshHash.resolved(section, registry.hashSalt(), registry.palette()::state);
+                    if (mesh.reuse(ready, reuseHash)) {
+                        if (mesh.current(ready)) {
+                            emit(List.of(new ViewStreamMessage.MeshReuse(section.portalKey(), section.generation(), section.sectionX(),
+                                section.sectionY(), section.sectionZ(), section.revision(), reuseHash)), false);
+                        }
+                        continue;
                     }
-                    continue;
                 }
                 List<ViewStreamMessage.PaletteEntry> entries = pendingPalette(encoded.referencedIds());
                 ViewStreamMessage.Palette palette = entries.isEmpty() ? null : new ViewStreamMessage.Palette(entries);

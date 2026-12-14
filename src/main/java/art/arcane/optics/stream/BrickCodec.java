@@ -259,8 +259,7 @@ public final class BrickCodec {
         if (uniform >= 0) {
             return 2;
         }
-        int runs = runsSize(nibbles);
-        return runs < ViewStreamLimits.LIGHT_NIBBLE_BYTES ? 1 + runs : 1 + ViewStreamLimits.LIGHT_NIBBLE_BYTES;
+        return 1 + lightRuns(nibbles).bytes();
     }
 
     public static void writeLightLayer(ViewStreamWriter out, byte[] nibbles) throws ViewStreamProtocolException {
@@ -270,13 +269,14 @@ public final class BrickCodec {
             out.u8(uniform);
             return;
         }
-        if (runsSize(nibbles) >= ViewStreamLimits.LIGHT_NIBBLE_BYTES) {
+        LightRuns runs = lightRuns(nibbles);
+        if (runs == LightRuns.RAW) {
             out.u8(LIGHT_RAW);
             out.bytes(nibbles);
             return;
         }
         out.u8(LIGHT_RUNS);
-        out.varint(runCount(nibbles));
+        out.varint(runs.count());
         int value = BrickLightSource.nibble(nibbles, 0);
         int length = 1;
         for (int cell = 1; cell < ViewStreamLimits.BRICK_CELLS; cell++) {
@@ -344,28 +344,14 @@ public final class BrickCodec {
         if ((first & 0x0F) != ((first >>> 4) & 0x0F)) {
             return -1;
         }
-        for (int i = 1; i < nibbles.length; i++) {
-            if (nibbles[i] != first) {
-                return -1;
-            }
-        }
-        return first & 0x0F;
+        return Arrays.mismatch(nibbles, 0, nibbles.length - 1, nibbles, 1, nibbles.length) < 0 ? first & 0x0F : -1;
     }
 
-    private static int runCount(byte[] nibbles) {
-        int runs = 1;
-        int value = BrickLightSource.nibble(nibbles, 0);
-        for (int cell = 1; cell < ViewStreamLimits.BRICK_CELLS; cell++) {
-            int next = BrickLightSource.nibble(nibbles, cell);
-            if (next != value) {
-                runs++;
-                value = next;
-            }
-        }
-        return runs;
+    private record LightRuns(int count, int bytes) {
+        private static final LightRuns RAW = new LightRuns(0, ViewStreamLimits.LIGHT_NIBBLE_BYTES);
     }
 
-    private static int runsSize(byte[] nibbles) {
+    private static LightRuns lightRuns(byte[] nibbles) {
         int size = 0;
         int runs = 0;
         int value = BrickLightSource.nibble(nibbles, 0);
@@ -377,13 +363,18 @@ public final class BrickCodec {
                 continue;
             }
             size += 1 + ViewStreamWriter.varintSize(length);
+            // The final run and the count still need at least three bytes.
+            if (size + 3 >= ViewStreamLimits.LIGHT_NIBBLE_BYTES) {
+                return LightRuns.RAW;
+            }
             runs++;
             value = next;
             length = 1;
         }
         size += 1 + ViewStreamWriter.varintSize(length);
         runs++;
-        return size + ViewStreamWriter.varintSize(runs);
+        size += ViewStreamWriter.varintSize(runs);
+        return size < ViewStreamLimits.LIGHT_NIBBLE_BYTES ? new LightRuns(runs, size) : LightRuns.RAW;
     }
 
     private static void validateIndices(long[] packed, int bits, int paletteSize) throws ViewStreamProtocolException {

@@ -413,6 +413,14 @@ final class MeshStream<B> {
         return true;
     }
 
+    // Palette resolution can walk all 4096 cells. Do it outside the stream lock and only
+    // for a claimed section. Recheck the claim and revision in reuse after hashing.
+    synchronized boolean hasCacheClaim(Ready<B> next) {
+        State<B> state = states.get(next.slot.key);
+        return state != null && state.generation == next.generation && state.cached.containsKey(next.coordinate)
+            && current(next);
+    }
+
     synchronized boolean reuse(Ready<B> next, long hash) {
         State<B> state = states.get(next.slot.key);
         Long claimed = state == null ? null : state.cached.get(next.coordinate);

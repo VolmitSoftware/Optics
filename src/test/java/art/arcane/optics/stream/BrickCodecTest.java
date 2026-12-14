@@ -140,6 +140,50 @@ final class BrickCodecTest {
     }
 
     @Test
+    void lightRunCountsCrossVarintAndRawBoundariesWithoutChangingWireBytes() throws ViewStreamProtocolException {
+        for (int runs : new int[]{2, 3, 127, 128, 129, 1021, 1022, 1023, 1024, 4096}) {
+            byte[] light = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
+            ViewStreamWriter expected = new ViewStreamWriter();
+            expected.u8(BrickCodec.LIGHT_RUNS);
+            expected.varint(runs);
+            int start = 0;
+            for (int run = 0; run < runs; run++) {
+                int end = (run + 1) * ViewStreamLimits.BRICK_CELLS / runs;
+                expected.u8(run & 15);
+                expected.varint(end - start);
+                for (int cell = start; cell < end; cell++) {
+                    BrickLightSource.setNibble(light, cell, run & 15);
+                }
+                start = end;
+            }
+            if (expected.size() >= light.length + 1) {
+                expected.reset();
+                expected.u8(BrickCodec.LIGHT_RAW);
+                expected.bytes(light);
+            }
+            ViewStreamWriter actual = new ViewStreamWriter();
+            BrickCodec.writeLightLayer(actual, light);
+            assertArrayEquals(expected.toByteArray(), actual.toByteArray(), "runs=" + runs);
+            assertEquals(expected.size(), BrickCodec.lightLayerSize(light));
+            assertArrayEquals(light, BrickCodec.readLightLayer(new ViewStreamReader(actual.toByteArray())));
+        }
+    }
+
+    @Test
+    void uniformLightChecksBothNibblesIncludingAtTheFarEdge() {
+        byte[] light = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
+        for (int level = 0; level <= 15; level++) {
+            Arrays.fill(light, (byte) (level * 17));
+            assertEquals(level, BrickCodec.uniformNibble(light));
+            for (int cell : new int[]{0, 1, 127, 128, 4094, 4095}) {
+                BrickLightSource.setNibble(light, cell, level ^ 1);
+                assertEquals(-1, BrickCodec.uniformNibble(light), "cell=" + cell);
+                BrickLightSource.setNibble(light, cell, level);
+            }
+        }
+    }
+
+    @Test
     void theEncodedSizeMatchesTheBodyForEveryLightMode() throws ViewStreamProtocolException {
         byte[] uniform = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
         byte[] raw = new byte[ViewStreamLimits.LIGHT_NIBBLE_BYTES];
