@@ -66,6 +66,9 @@ final class VisibilityEditTest {
             }
         }
         assertFalse(edits.isEmpty());
+        // A player returning after an edit first scans a view that already
+        // contains the obstruction. Removing it should restore the full shadow.
+        var returning = scene.scanner(false);
         int hidden = 0;
         for (String state : List.of(ClientSweepScene.STONE, ClientSweepScene.ORE, ClientSweepScene.AIR)) {
             for (long key : edits) blocks.put(key, state);
@@ -87,11 +90,29 @@ final class VisibilityEditTest {
                 blocks.put(key, ClientSweepScene.STONE);
                 assertNull(scan.patchVisible(dest, edits, (a, b) -> true, true));
                 assertEquals(initial - hidden, scan.claims().size());
+                var partial = new LongOpenHashSet(edits);
+                partial.remove(key);
+                assertNull(returning.patchVisible(dest, partial, (a, b) -> true, true));
+                assertEquals(initial - hidden, returning.claims().size());
                 blocks.remove(key);
             }
             var delta = scan.patchVisible(dest, edits, (a, b) -> true, true);
             assertNotNull(delta);
             var expected = scene.serverClaims(eye, mode, false);
+            if (state.equals(ClientSweepScene.STONE)) {
+                returning.run(dest, null, eye, volume, scene.depth, true, true, true, mode, null, false, LodPolicy.NONE);
+                returning.commit();
+            } else {
+                var update = returning.patchVisible(dest, edits, (a, b) -> true, true);
+                assertNotNull(update, "the isolated obstruction was present at first sight");
+                assertEquals(delta.changedKeys(), update.changedKeys());
+                assertEquals(delta.removedKeys(), update.removedKeys());
+            }
+            assertEquals(expected.keySet(), returning.claims().keySet());
+            for (long key : expected.keySet()) {
+                assertTrue(expected.get(key).sameBlock(returning.claims().get(key)));
+                assertTrue(expected.get(key).sameLightSource(returning.claims().get(key)));
+            }
             assertEquals(expected.size(), scan.claims().size());
             assertEquals(expected.keySet(), scan.claims().keySet());
             for (long key : expected.keySet()) {

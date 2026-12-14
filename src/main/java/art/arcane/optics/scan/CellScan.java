@@ -139,7 +139,9 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
     private int emptyCellSkips;
     private CellMapping scannedMapping;
     private ScanMode scannedMode;
-    private Long2ObjectOpenHashMap<BlockClaim<B, V>> hiddenByEdit;
+    // Null means we cannot prove a complete restoration. An empty map
+    // means the obstruction was checked and hid no projected cells.
+    private Long2ObjectOpenHashMap<BlockClaim<B, V>> hiddenClaims;
     private ScanPass pending;
     private boolean preparedResult;
     private boolean reuseCommittedEntityOcclusion;
@@ -463,7 +465,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
         pending = null;
         preparedResult = false;
         reuseCommittedEntityOcclusion = false;
-        hiddenByEdit = null;
+        hiddenClaims = null;
         projectedOcclusionGeometry.clear();
         projectedEntityOcclusion.disable();
         blackoutClaims = 0;
@@ -679,7 +681,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
         var m = scannedMapping;
         var normal = committedRemoteFrame.getNormal();
         if (adding) {
-            if (!projectedOcclusionGeometry.isEmpty() || occlusionRejected != 0 || hiddenByEdit != null) return null;
+            if (!projectedOcclusionGeometry.isEmpty() || occlusionRejected != 0 || hiddenClaims != null) return null;
             viewOcclusion.setRevealMarginDegrees(scannedRevealMargin);
             viewOcclusion.beginPass(m.remoteOriginX(), m.remoteOriginY(), m.remoteOriginZ(), normal, edits);
             var hidden = new Long2ObjectOpenHashMap<BlockClaim<B, V>>();
@@ -704,19 +706,19 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
             }
             if (scannedDestinationRevision != scannedDestinationView.getRevision()) return null;
             projectedOcclusionGeometry.addAll(edits);
-            hiddenByEdit = hidden;
+            hiddenClaims = hidden;
             var keys = hidden.keySet().iterator();
             while (keys.hasNext()) projected.remove(keys.nextLong());
         } else {
-            if (hiddenByEdit == null || !projectedOcclusionGeometry.equals(edits)) return null;
-            replacements.putAll(hiddenByEdit);
+            if (hiddenClaims == null || !projectedOcclusionGeometry.equals(edits)) return null;
+            replacements.putAll(hiddenClaims);
             projectedOcclusionGeometry.clear();
-            hiddenByEdit = null;
+            hiddenClaims = null;
         }
-        occlusionRejected = hiddenByEdit == null ? 0 : hiddenByEdit.size();
+        occlusionRejected = hiddenClaims == null ? 0 : hiddenClaims.size();
         projectedEntityOcclusion.beginPass(scannedDestinationView, m.remoteOriginX(), m.remoteOriginY(), m.remoteOriginZ(),
             normal, projectedOcclusionGeometry, scannedRemoteEyeX, scannedRemoteEyeY, scannedRemoteEyeZ, scannedRevealMargin);
-        return adding ? hiddenByEdit.keySet() : LongSets.EMPTY_SET;
+        return adding ? hiddenClaims.keySet() : LongSets.EMPTY_SET;
     }
 
     private boolean patchable(B data) {
@@ -745,6 +747,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
     }
 
     public void resumeOcclusion() {
+        hiddenClaims = null;
         preparedResult = true;
         reuseCommittedEntityOcclusion = true;
         holdClaims = beginHolding(scanCommitted);
@@ -1130,6 +1133,16 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                 }
             }
         }
+        if (hiddenClaims != null) {
+            if (hidden == null || hidden.isHeld() || hidden.isMaskAir()
+                || hidden.getLightView() != scannedDestinationView || hidden.getLightRemoteKey() == BlockClaim.NO_REMOTE_KEY
+                || !memo.blocks().isAir(memo.blocks().material(hidden.getData()))
+                || hiddenClaims.size() >= ViewOcclusion.MAX_HIDDEN_PROOF_CELLS) {
+                hiddenClaims = null;
+            } else {
+                hiddenClaims.put(localKey, hidden);
+            }
+        }
         nextProjected.remove(localKey);
         occlusionRejected++;
     }
@@ -1433,7 +1446,7 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
             refreshObserverVisibility = request.refreshObserverVisibility();
             ScanMode mode = request.mode();
             scannedMode = mode;
-            hiddenByEdit = null;
+            hiddenClaims = null;
             buriedCellCulling = mode.buriedCellCulling();
             plate = request.plate();
             blockEntities = request.blockEntities();
@@ -2089,6 +2102,14 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
                     remoteOriginX, remoteOriginY, remoteOriginZ, projectionRemoteFrame.getNormal(),
                     occlusionGeometry);
                 filterTargets = !occlusionGeometry.isEmpty();
+                // A returning observer can first see an already obstructed view.
+                // Only retain shadows for small groups when every target is tested.
+                if (filterTargets && occlusionGeometry.size() <= 64 && completeGeometry
+                    && !scannedBlackout && !holdClaims && nextBlockEntities.isEmpty()
+                    && !nextRemoteFootprint.nested() && maskedCells == 0
+                    && observerTargetCells.size() + unresolvedTargetCells.size() == nextProjected.size()) {
+                    hiddenClaims = new Long2ObjectOpenHashMap<>();
+                }
             }
             finishStage = FINISH_UNRESOLVED_TARGETS;
             finishTargetIndex = 0;
