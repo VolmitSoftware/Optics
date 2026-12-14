@@ -18,6 +18,37 @@ import art.arcane.optics.client.MeshPlan;
 
 final class MeshPlanTest {
     @Test
+    void zeroWidthAwayFromSectionBoundariesDoesNotAdvertiseOrScheduleAPhantomSection() {
+        var geometry = new SessionPortal("empty", 0).geometry(new SessionPalette());
+        for (BlockBox box : List.of(new BlockBox(11, 65, 20, 0, 9, 9),
+            new BlockBox(11, 65, 20, 9, 0, 9), new BlockBox(11, 65, 20, 9, 9, 0))) {
+            assertEquals(0, MeshPlan.capacity(box));
+            assertTrue(MeshPlan.visible(geometry, box, new Vec3d(11, 67, 15)).isEmpty());
+        }
+    }
+
+    @Test
+    void sectionIndicesCoverExactlyTheAdvertisedGridAtNegativeAndPartialBoundaries() {
+        for (int origin : new int[]{-29_999_999, -17, -16, -1, 0, 15, 16, 29_999_999}) {
+            for (int width : new int[]{1, 2, 15, 16, 17, 32, 53}) {
+                var box = new BlockBox(origin, -65, -origin, width, 67, 20);
+                var grid = box.sectionBounds();
+                Set<Integer> indices = new HashSet<>();
+                for (int x = box.minX(); x <= box.maxX(); x++) {
+                    for (int y = box.minY(); y <= box.maxY(); y++) {
+                        for (int z = box.minZ(); z <= box.maxZ(); z++) {
+                            indices.add(grid.index(x >> 4, y >> 4, z >> 4));
+                        }
+                    }
+                }
+                assertEquals(MeshPlan.capacity(box), indices.size());
+                for (int i = 0; i < indices.size(); i++) assertTrue(indices.contains(i));
+                assertEquals(-1, grid.index(grid.maxX() + 1, grid.minY(), grid.minZ()));
+            }
+        }
+    }
+
+    @Test
     void apertureNeighborhoodDoesNotDuplicateProjectedRows() {
         for (Face direction : Face.values()) {
             for (boolean front : new boolean[] {false, true}) {

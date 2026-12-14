@@ -617,6 +617,9 @@ public final class ViewStreamSession<O, B> {
             || !ViewStreamCapability.MESH_RENDER.in(caps)) {
             return stale();
         }
+        if (local.entities().isEmpty()) {
+            return mesh.local(local) ? ViewStreamInbound.HANDLED : stale();
+        }
         List<UUID> entities = new ArrayList<>(local.entities().size());
         for (UUID source : local.entities()) {
             entities.add(platform.entities().projectedId(source));

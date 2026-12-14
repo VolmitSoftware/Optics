@@ -36,6 +36,17 @@ public record BlockBox(int minX, int minY, int minZ, int sizeX, int sizeY, int s
         return sizeX == 0 || sizeY == 0 || sizeZ == 0;
     }
 
+    /** The 16-block sections touched by this box, in section coordinates. */
+    public BlockBox sectionBounds() {
+        if (isEmpty()) {
+            return EMPTY;
+        }
+        return spanning(minX >> 4, minY >> 4, minZ >> 4,
+            (int) (((long) minX + sizeX - 1) >> 4),
+            (int) (((long) minY + sizeY - 1) >> 4),
+            (int) (((long) minZ + sizeZ - 1) >> 4));
+    }
+
     public boolean contains(int x, int y, int z) {
         return x >= minX && x < minX + sizeX && y >= minY && y < minY + sizeY && z >= minZ && z < minZ + sizeZ;
     }

@@ -44,10 +44,7 @@ public final class MeshPlan {
     }
 
     public static int capacity(BlockBox box) {
-        long x = (((long) box.minX() + box.sizeX() - 1) >> 4) - (box.minX() >> 4) + 1;
-        long y = (((long) box.minY() + box.sizeY() - 1) >> 4) - (box.minY() >> 4) + 1;
-        long z = (((long) box.minZ() + box.sizeZ() - 1) >> 4) - (box.minZ() >> 4) + 1;
-        return Math.toIntExact(x * y * z);
+        return Math.toIntExact(box.sectionBounds().cells());
     }
 
     /**
@@ -107,6 +104,9 @@ public final class MeshPlan {
 
     /** Plans the sections of {@code bounds}, which is the geometry's own bounds or a clamp of them. */
     public static List<Section> visible(ApertureDescriptor geometry, BlockBox bounds, Vec3d eye) {
+        if (bounds.isEmpty()) {
+            return List.of();
+        }
         Box area = geometry.apertureArea();
         double[] eyeAt = {eye.x(), eye.y(), eye.z()};
         double[] apertureMin = {area.getXa(), area.getYa(), area.getZa()};

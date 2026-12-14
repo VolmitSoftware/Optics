@@ -3,6 +3,7 @@ package art.arcane.optics.stream;
 import java.lang.ref.WeakReference;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.BitSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -88,7 +89,7 @@ final class MeshStream<B> {
             if (captureTurns.size() < SCOPES_PER_TICK) {
                 captureTurns.add(slot.key);
             }
-            control.add(new ViewStreamMessage.MeshBegin(slot.key, state.generation, state.bounds, state.capacity,
+            control.add(new ViewStreamMessage.MeshBegin(slot.key, state.generation, state.bounds, Math.toIntExact(state.sections.cells()),
                 carried ? previous.generation : 0));
         }
         int reach = MeshPlan.reach(state.geometry, slot.nestedChild()
@@ -306,19 +307,16 @@ final class MeshStream<B> {
             return false;
         }
         for (ViewStreamMessage.MeshCoordinate section : message.sections()) {
-            MeshPlan.Section target = new MeshPlan.Section(section.x(), section.y(), section.z(), 0);
-            if (!inside(state.bounds, target)) {
+            if (!state.sections.contains(section.x(), section.y(), section.z())) {
                 return false;
             }
         }
-        if (message.available()) {
-            Set<UUID> entities = new HashSet<>(state.localEntities);
-            entities.addAll(message.entities());
-            Set<MeshPlan.Coordinate> sections = new HashSet<>(state.localSections);
-            for (ViewStreamMessage.MeshCoordinate section : message.sections()) {
-                sections.add(new MeshPlan.Coordinate(section.x(), section.y(), section.z()));
-            }
-            if (entities.size() > 4096 || sections.size() > state.capacity) {
+        // The section grid is exactly the advertised capacity. In-bounds coordinates
+        // cannot exceed it. Only entities need a separate limit on their union.
+        if (message.available() && state.localEntities.size() + message.entities().size() > 4096) {
+            Set<UUID> added = new HashSet<>(message.entities());
+            added.removeAll(state.localEntities);
+            if (state.localEntities.size() + added.size() > 4096) {
                 return false;
             }
         }
@@ -347,19 +345,16 @@ final class MeshStream<B> {
                 state.slot.needFullEntities = true;
             }
         }
-        ready.removeIf(item -> item.slot.key == message.portalKey() && state.localSections.contains(item.coordinate));
-        state.initialCursor = 0;
-        state.captureCursor = 0;
+        if (!message.sections().isEmpty()) {
+            if (message.available()) {
+                ready.removeIf(item -> item.slot.key == message.portalKey() && state.localSections.contains(item.coordinate));
+            } else {
+                // A released section may have already been skipped by the initial scan.
+                state.initialCursor = 0;
+            }
+            state.captureCursor = 0;
+        }
         return true;
-    }
-
-    private static boolean inside(BlockBox bounds, MeshPlan.Section section) {
-        long x = (long) section.x() * 16;
-        long y = (long) section.y() * 16;
-        long z = (long) section.z() * 16;
-        return x + 16 > bounds.minX() && x < (long) bounds.minX() + bounds.sizeX()
-            && y + 16 > bounds.minY() && y < (long) bounds.minY() + bounds.sizeY()
-            && z + 16 > bounds.minZ() && z < (long) bounds.minZ() + bounds.sizeZ();
     }
 
     synchronized ViewStreamMessage.EntityFrame localEntities(ViewStreamMessage.EntityFrame frame) {
@@ -393,16 +388,10 @@ final class MeshStream<B> {
         if (state == null || state.generation != message.generation() || message.sequence() <= state.cacheSequence) {
             return false;
         }
-        HashSet<MeshPlan.Coordinate> added = new HashSet<>(state.cached.keySet());
         for (ViewStreamMessage.MeshClaim claim : message.claims()) {
-            MeshPlan.Section section = new MeshPlan.Section(claim.x(), claim.y(), claim.z(), 0);
-            if (!inside(state.bounds, section)) {
+            if (!state.sections.contains(claim.x(), claim.y(), claim.z())) {
                 return false;
             }
-            added.add(section.coordinate());
-        }
-        if (message.available() && added.size() > state.capacity) {
-            return false;
         }
         state.cacheSequence = message.sequence();
         for (ViewStreamMessage.MeshClaim claim : message.claims()) {
@@ -489,7 +478,7 @@ final class MeshStream<B> {
         for (Entry<B> entry : from.residents) {
             MeshPlan.Coordinate coordinate = entry.coordinate;
             if (entry.pending || entry.queued || entry.awaiting
-                || !inside(to.bounds, new MeshPlan.Section(coordinate.x(), coordinate.y(), coordinate.z(), 0))) {
+                || !to.sections.contains(coordinate.x(), coordinate.y(), coordinate.z())) {
                 continue;
             }
             to.entries.put(coordinate, entry);
@@ -504,7 +493,7 @@ final class MeshStream<B> {
         state.order = MeshFrustum.visible(state.geometry, planned, eye, state.pose, state.destinationToMesh);
         state.wanted.clear();
         for (MeshPlan.Section section : state.order) {
-            state.wanted.add(section.coordinate());
+            state.wanted.set(state.sections.index(section.x(), section.y(), section.z()));
         }
         state.initialCursor = 0;
     }
@@ -580,7 +569,7 @@ final class MeshStream<B> {
                     state.dirtyLimit = state.residents.size();
                 }
                 Entry<B> entry = state.residents.get(state.dirtyCursor++);
-                if (state.localSections.contains(entry.coordinate) || !state.wanted.contains(entry.coordinate) || entry.awaiting || entry.queued || entry.pending) {
+                if (state.localSections.contains(entry.coordinate) || !state.wants(entry.coordinate) || entry.awaiting || entry.queued || entry.pending) {
                     continue;
                 }
                 if (dirty(entry, changes)) {
@@ -593,7 +582,7 @@ final class MeshStream<B> {
                 state.cursor = 0;
             }
             Entry<B> entry = state.residents.get(state.cursor++);
-            if (!state.localSections.contains(entry.coordinate) && state.wanted.contains(entry.coordinate) && !entry.awaiting && !entry.queued && !entry.pending && tick - entry.checkedTick >= 20) {
+            if (!state.localSections.contains(entry.coordinate) && state.wants(entry.coordinate) && !entry.awaiting && !entry.queued && !entry.pending && tick - entry.checkedTick >= 20) {
                 return entry;
             }
         }
@@ -650,11 +639,11 @@ final class MeshStream<B> {
         private final ApertureDescriptor geometry;
         private final MeshPlan.Extent extent;
         private final BlockBox bounds;
-        private final int capacity;
+        private final BlockBox sections;
         private final ArrayList<Entry<B>> capturing = new ArrayList<Entry<B>>(MAX_PENDING_CAPTURES);
         private final HashMap<MeshPlan.Coordinate, Entry<B>> entries = new HashMap<MeshPlan.Coordinate, Entry<B>>();
         private final ArrayList<Entry<B>> residents = new ArrayList<Entry<B>>();
-        private final HashSet<MeshPlan.Coordinate> wanted = new HashSet<MeshPlan.Coordinate>();
+        private final BitSet wanted = new BitSet();
         private final HashSet<Entry<B>> awaiting = new HashSet<Entry<B>>();
         private final Set<MeshPlan.Coordinate> localSections = new HashSet<>();
         private final Set<UUID> localEntities = new HashSet<>();
@@ -681,13 +670,17 @@ final class MeshStream<B> {
         /** The view's last capture turn could start none of its remaining sections because the capture capacity was full. */
         private boolean waiting;
 
+        private boolean wants(MeshPlan.Coordinate section) {
+            return wanted.get(sections.index(section.x(), section.y(), section.z()));
+        }
+
         private State(ViewStreamSlot<B> slot, int generation, ApertureDescriptor geometry, MeshPlan.Extent extent) {
             this.slot = slot;
             this.generation = generation;
             this.geometry = geometry;
             this.extent = extent;
             this.bounds = MeshPlan.bounds(geometry, extent);
-            this.capacity = MeshPlan.capacity(bounds);
+            this.sections = bounds.sectionBounds();
             this.reach = geometry.depthBlocks();
         }
     }

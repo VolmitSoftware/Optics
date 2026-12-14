@@ -193,10 +193,7 @@ public sealed interface ViewStreamMessage {
             if (bounds.cells() == 0 || bounds.sizeX() > 65535 || bounds.sizeY() > 65535 || bounds.sizeZ() > 65535) {
                 throw new IllegalArgumentException("mesh bounds " + bounds);
             }
-            long x = (((long) bounds.minX() + bounds.sizeX() - 1) >> 4) - (bounds.minX() >> 4) + 1;
-            long y = (((long) bounds.minY() + bounds.sizeY() - 1) >> 4) - (bounds.minY() >> 4) + 1;
-            long z = (((long) bounds.minZ() + bounds.sizeZ() - 1) >> 4) - (bounds.minZ() >> 4) + 1;
-            if (maxResidentSections < 1 || maxResidentSections > x * y * z) {
+            if (maxResidentSections < 1 || maxResidentSections > bounds.sectionBounds().cells()) {
                 throw new IllegalArgumentException("resident sections " + maxResidentSections);
             }
         }

@@ -19,6 +19,53 @@ import art.arcane.optics.client.MeshPlan;
 
 final class MeshLocalTest {
     @Test
+    void invalidTailLeavesClaimsAndSequenceUntouchedOnBothChannels() {
+        Fixture fixture = new Fixture(true, true);
+        MeshStream.Ready<String> ready = fixture.nextReady(2, 12);
+        int generation = ready.generation();
+        var c = ready.coordinate();
+        var local = new ViewStreamMessage.MeshCoordinate(c.x(), c.y(), c.z());
+        var claim = new ViewStreamMessage.MeshClaim(c.x(), c.y(), c.z(), 71);
+        UUID id = new UUID(2, 90);
+        int outside = (fixture.begin.bounds().maxX() >> 4) + 1;
+        assertFalse(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, 1, true,
+            List.of(local, new ViewStreamMessage.MeshCoordinate(outside, c.y(), c.z())), List.of(id))));
+        assertFalse(fixture.stream.localEntity(1, id));
+        assertTrue(fixture.stream.current(ready));
+        assertFalse(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, generation, 1, true,
+            List.of(claim, new ViewStreamMessage.MeshClaim(outside, c.y(), c.z(), 72)))));
+        assertFalse(fixture.stream.reuse(ready, 71));
+        assertTrue(fixture.stream.cached(new ViewStreamMessage.MeshCached(1, generation, 1, true, List.of(claim, claim))));
+        assertTrue(fixture.stream.reuse(ready, 71));
+        assertTrue(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, 1, true, List.of(local, local), List.of(id))));
+        assertTrue(fixture.stream.localEntity(1, id));
+        assertFalse(fixture.stream.current(ready));
+    }
+
+    @Test
+    void duplicateEntitiesAtCapacityRemainValidAndOverflowIsAtomic() {
+        Fixture fixture = new Fixture(true, true);
+        int generation = fixture.begin.generation();
+        int sequence = 0;
+        for (int start = 0; start < 4096; start += 256) {
+            List<UUID> ids = new ArrayList<>();
+            for (int i = start; i < start + 256; i++) ids.add(new UUID(3, i));
+            assertTrue(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, ++sequence, true, List.of(), ids)));
+        }
+        UUID last = new UUID(3, 4095);
+        UUID extra = new UUID(3, 4096);
+        assertTrue(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, ++sequence, true,
+            List.of(), List.of(last, last))));
+        assertFalse(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, sequence + 1, true,
+            List.of(fixture.coordinate()), List.of(last, extra))));
+        assertTrue(fixture.stream.localEntity(1, last));
+        assertFalse(fixture.stream.localEntity(1, extra));
+        assertTrue(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, ++sequence, false, List.of(), List.of(last))));
+        assertTrue(fixture.stream.local(new ViewStreamMessage.MeshLocal(1, generation, ++sequence, true, List.of(), List.of(extra))));
+        assertTrue(fixture.stream.localEntity(1, extra));
+    }
+
+    @Test
     void missingReuseRecapturesTheSectionWithoutCancellingItsFullReplacement() {
         Fixture fixture = new Fixture(false, false);
         MeshStream.Ready<String> original = fixture.nextReady(2, 12);
