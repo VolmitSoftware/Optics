@@ -38,17 +38,22 @@ public final class FrameSplitter {
     }
 
     public List<byte[]> split(List<ViewStreamMessage> group, IntSupplier sequence, boolean closeGroup) throws ViewStreamProtocolException {
-        List<ViewStreamMessage> pieces = new ArrayList<ViewStreamMessage>(group.size());
         int bodyBudget = maxFrameBytes - ViewStreamLimits.S2C_HEADER_BYTES;
+        // Validate the whole group before taking sequence numbers. Pose, entity and environment
+        // updates normally fit in one frame, so retain the bytes used to measure them.
+        List<Piece> pieces = new ArrayList<>(group.size());
         for (ViewStreamMessage message : group) {
-            pieces.addAll(pieces(message, bodyBudget));
+            prepare(message, bodyBudget, pieces);
         }
-        List<byte[]> frames = new ArrayList<byte[]>(pieces.size());
+        List<byte[]> frames = new ArrayList<>(pieces.size());
         for (int i = 0; i < pieces.size(); i++) {
             int flags = closeGroup && i == pieces.size() - 1 ? ViewStreamLimits.FLAG_LAST : 0;
-            byte[] frame = codec.encodeS2C(pieces.get(i), sequence.getAsInt(), flags, deflate);
+            Piece piece = pieces.get(i);
+            int seq = sequence.getAsInt();
+            byte[] frame = piece.body == null ? codec.encodeS2C(piece.message, seq, flags, deflate)
+                : codec.encodeS2C(piece.message, piece.body, seq, flags, deflate);
             if (frame.length > maxFrameBytes) {
-                throw new ViewStreamProtocolException(codec.name(pieces.get(i)) + " frame of " + frame.length + " bytes exceeds " + maxFrameBytes);
+                throw new ViewStreamProtocolException(codec.name(piece.message) + " frame of " + frame.length + " bytes exceeds " + maxFrameBytes);
             }
             frames.add(frame);
         }
@@ -63,20 +68,34 @@ public final class FrameSplitter {
         return codec.encodeS2C(message, body, sequence.getAsInt(), 0, deflate);
     }
 
+    private record Piece(ViewStreamMessage message, byte[] body) {}
+
     public List<ViewStreamMessage> pieces(ViewStreamMessage message, int bodyBudget) throws ViewStreamProtocolException {
-        return switch (message) {
+        List<Piece> parts = new ArrayList<>();
+        prepare(message, bodyBudget, parts);
+        return parts.stream().map(Piece::message).toList();
+    }
+
+    private void prepare(ViewStreamMessage message, int bodyBudget, List<Piece> output) throws ViewStreamProtocolException {
+        List<ViewStreamMessage> parts = switch (message) {
             case ViewStreamMessage.PlateBricks bricks -> splitBricks(bricks, bodyBudget);
             case ViewStreamMessage.Palette palette -> splitPalette(palette, bodyBudget);
             case ViewStreamMessage.PlatePatch patch -> splitPatch(patch, bodyBudget);
-            case ViewStreamMessage.EntityFrame frame -> splitEntityFrame(frame, bodyBudget);
             default -> {
-                int size = codec.encodeBody(message).length;
-                if (size > bodyBudget) {
-                    throw new ViewStreamProtocolException(codec.name(message) + " body of " + size + " bytes cannot be split to fit " + bodyBudget);
+                byte[] body = codec.encodeBody(message);
+                if (body.length <= bodyBudget) {
+                    output.add(new Piece(message, body));
+                    yield List.of();
                 }
-                yield List.of(message);
+                if (message instanceof ViewStreamMessage.EntityFrame frame) {
+                    yield splitEntityFrame(frame, bodyBudget);
+                }
+                throw new ViewStreamProtocolException(codec.name(message) + " body of " + body.length + " bytes cannot be split to fit " + bodyBudget);
             }
         };
+        for (ViewStreamMessage part : parts) {
+            output.add(new Piece(part, null));
+        }
     }
 
     private static List<ViewStreamMessage> splitBricks(ViewStreamMessage.PlateBricks message, int bodyBudget) throws ViewStreamProtocolException {
@@ -105,9 +124,6 @@ public final class FrameSplitter {
 
     private static List<ViewStreamMessage> splitEntityFrame(ViewStreamMessage.EntityFrame message, int bodyBudget)
         throws ViewStreamProtocolException {
-        if (ViewStreamCodec.projectionBody(message).length <= bodyBudget) {
-            return List.of(message);
-        }
         int header = ViewStreamWriter.varintSize(message.portalKey()) + 4 + 1;
         int unchanged = 2;
         int presence = message.presence() ? 2 + message.presentIds().size() * 16 : unchanged;

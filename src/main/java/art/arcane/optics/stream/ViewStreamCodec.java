@@ -160,7 +160,8 @@ public final class ViewStreamCodec {
         } else {
             out.bytes(payloadBody);
         }
-        return out.toByteArray();
+        // This writer is private to the frame. Only tiny control messages have spare capacity.
+        return out.size() == out.rawBuffer().length ? out.rawBuffer() : out.toByteArray();
     }
 
     public byte[] encodeC2S(ViewStreamMessage message) throws ViewStreamProtocolException {

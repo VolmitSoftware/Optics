@@ -11,6 +11,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import art.arcane.optics.internal.stream.FrameSplitter;
+
 final class ViewStreamExtensionDispatchTest {
     @Test
     void extensionMessagesRoundTripInBothDirections() throws ViewStreamProtocolException {
@@ -126,7 +128,23 @@ final class ViewStreamExtensionDispatchTest {
         assertTrue(codec.clientbound(end));
     }
 
+    @Test
+    void aMeasuredExtensionIsEncodedExactlyOncePerFrame() throws ViewStreamProtocolException {
+        Probe probe = Probe.range(60, 62);
+        ViewStreamCodec codec = new ViewStreamCodec(List.of(probe));
+        FrameSplitter splitter = new FrameSplitter(ViewStreamLimits.MIN_MAX_FRAME_BYTES, true, codec);
+        var first = Probe.message(60, 19);
+        var second = Probe.message(60, 20);
+
+        List<byte[]> frames = splitter.split(List.of(first, second), () -> 1);
+
+        assertEquals(2, probe.encodes);
+        assertEquals(first, codec.decodeS2C(frames.get(0), ViewStreamCapability.ALL).message());
+        assertEquals(second, codec.decodeS2C(frames.get(1), ViewStreamCapability.ALL).message());
+    }
+
     private static final class Probe implements ViewStreamExtension<Probe.Value> {
+        private int encodes;
         private final int first;
         private final int last;
 
@@ -183,6 +201,7 @@ final class ViewStreamExtensionDispatchTest {
             if (message.id() < first || message.id() > first + 1) {
                 throw new ViewStreamProtocolException("probe cannot encode " + message.id());
             }
+            encodes++;
             out.i32(message.value());
         }
 

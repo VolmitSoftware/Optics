@@ -3,9 +3,11 @@ package art.arcane.optics.stream;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Random;
 import java.util.UUID;
@@ -19,6 +21,44 @@ import art.arcane.optics.internal.stream.PlatePatchEncoder;
 import art.arcane.optics.math.BlockBox;
 
 final class FrameSplitterTest {
+    @Test
+    void measuredBodiesMatchDirectFramingThroughSequenceWrapAndCompression() throws ViewStreamProtocolException {
+        ViewStreamCodec codec = new ViewStreamCodec(List.of(TestEffects.INSTANCE));
+        List<ViewStreamMessage> group = List.of(new ViewStreamMessage.PortalDrop(1),
+            TestEffects.scene(5, Collections.nCopies(100, "minecraft:portal")),
+            new ViewStreamMessage.EntityFrame(2, 9, List.of(), List.of(new UUID(0, 1)), true));
+        for (boolean deflate : new boolean[] {false, true}) {
+            FrameSplitter splitter = new FrameSplitter(ViewStreamLimits.MIN_MAX_FRAME_BYTES, deflate, codec);
+            for (boolean close : new boolean[] {false, true}) {
+                int[] next = {Integer.MAX_VALUE};
+                List<byte[]> frames = splitter.split(group, () -> next[0]++, close);
+                assertEquals(group.size(), frames.size());
+                assertEquals(ViewStreamLimits.S2C_HEADER_BYTES + 1, frames.getFirst().length);
+                for (int i = 0; i < frames.size(); i++) {
+                    boolean last = close && i == frames.size() - 1;
+                    byte[] frame = frames.get(i);
+                    assertArrayEquals(codec.encodeS2C(group.get(i), Integer.MAX_VALUE + i,
+                        last ? ViewStreamLimits.FLAG_LAST : 0, deflate), frame);
+                    var decoded = codec.decodeS2C(frame, ViewStreamCapability.ALL);
+                    assertEquals(last, decoded.last());
+                    assertEquals(deflate && i == 1, (decoded.flags() & ViewStreamLimits.FLAG_DEFLATED) != 0);
+                    assertEquals(group.get(i), decoded.message());
+                }
+            }
+        }
+    }
+
+    @Test
+    void oversizedTailCannotConsumeEarlierSequenceNumbersEvenWhenCompressible() {
+        ViewStreamCodec codec = new ViewStreamCodec(List.of(TestEffects.INSTANCE));
+        FrameSplitter splitter = new FrameSplitter(ViewStreamLimits.MIN_MAX_FRAME_BYTES, true, codec);
+        var tooLarge = TestEffects.scene(3, Collections.nCopies(TestEffects.MAX_NAMES, "x".repeat(ViewStreamLimits.MAX_STRING_BYTES)));
+        int[] next = {17};
+        assertThrows(ViewStreamProtocolException.class,
+            () -> splitter.split(List.of(new ViewStreamMessage.PortalDrop(3), tooLarge), () -> next[0]++));
+        assertEquals(17, next[0]);
+    }
+
     private static List<Brick> heavyBricks(int count, Random random) {
         List<Brick> bricks = new ArrayList<Brick>(count);
         for (int i = 0; i < count; i++) {
