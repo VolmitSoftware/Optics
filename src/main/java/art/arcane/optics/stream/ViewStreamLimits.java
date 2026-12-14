@@ -53,8 +53,8 @@ public final class ViewStreamLimits {
     public static final int MAX_SHAPE_BYTES = ShapeDescriptor.MAX_BYTES;
     public static final int MAX_NESTED_GEOMETRY = 16;
     public static final int MAX_LINKED_GEOMETRY_DEPTH = 4;
-    public static final int MAX_MIRROR_REFLECTIONS = 4;
     public static final int MAX_GEOMETRY_DEPTH = 6;
+    public static final int MAX_MIRROR_REFLECTIONS = MAX_GEOMETRY_DEPTH;
     public static final int MAX_BRICK_MISS_WORDS = (MAX_BRICKS_PER_PLATE + 63) / 64;
     public static final int MAX_BRICK_MISS_PLATES = 255;
 

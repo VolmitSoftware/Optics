@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Random;
 
 import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Face;
@@ -63,6 +64,43 @@ final class AperturePolygonMeshTest {
         assertTrue(polygon.planeShape().isFull());
         assertTrue(polygon.rectangles().contains(new AperturePolygon.Rectangle(1, 3, 7, 4)));
         assertEquals(3, polygon.rectangles().size());
+    }
+
+    @Test
+    void boundsMatchClippedVerticesAcrossMasksWindingAndEyePlane() {
+        Random random = new Random(72031);
+        var scratch = new AperturePolygon.ProjectionScratch();
+        for (Face face : Face.values()) {
+            for (ShapeDescriptor shape : List.of(CIRCLE, ShapeDescriptor.FULL)) {
+                AperturePolygon aperture = AperturePolygon.from(holed(face).withShape(shape));
+                List<AperturePolygon.Rectangle> spans = aperture.hasShape()
+                    ? List.of(new AperturePolygon.Rectangle(0, 0, 7, 7)) : aperture.rectangles();
+                Vec3d center = aperture.point(3.5, 3.5);
+                for (AperturePolygon.ClipDepth depth : AperturePolygon.ClipDepth.values()) {
+                    for (int sample = 0; sample < 256; sample++) {
+                        double[] matrix = new double[16];
+                        for (int axis = 0; axis < 4; axis++) {
+                            for (int col = 0; col < 3; col++) {
+                                matrix[col * 4 + axis] = random.nextDouble() - 0.5;
+                            }
+                            matrix[12 + axis] = random.nextDouble() * 4 - 2 - matrix[axis] * center.x()
+                                - matrix[4 + axis] * center.y() - matrix[8 + axis] * center.z();
+                        }
+                        double left = 1, bottom = 1, right = -1, top = -1;
+                        for (var span : spans) {
+                            for (var point : aperture.project(span, matrix, depth)) {
+                                left = Math.min(left, point.x() / point.w());
+                                bottom = Math.min(bottom, point.y() / point.w());
+                                right = Math.max(right, point.x() / point.w());
+                                top = Math.max(top, point.y() / point.w());
+                            }
+                        }
+                        var expected = left < right && bottom < top ? new AperturePolygon.Bounds(left, bottom, right, top) : null;
+                        assertEquals(expected, aperture.projectedBounds(matrix, depth, scratch));
+                    }
+                }
+            }
+        }
     }
 
     private static ApertureDescriptor holed(Face normal) {

@@ -30,8 +30,8 @@ final class ViewStreamSessionNestedTest {
         SessionPortal second = new SessionPortal("second mirror", 8);
         first.mirror = true;
         second.mirror = true;
-        first.recursionDepth = 3;
-        second.recursionDepth = 3;
+        first.recursionDepth = 6;
+        second.recursionDepth = 6;
         harness.access.nested.put(first.id, List.of(second));
         harness.access.nested.put(second.id, List.of(first));
         Map<Integer, UUID> entityContexts = new HashMap<>();
@@ -41,7 +41,7 @@ final class ViewStreamSessionNestedTest {
         };
         harness.handshake(SessionHarness.NATIVE_CAPS);
         harness.tick();
-        assertEquals(4, ViewStreamLimits.MAX_MIRROR_REFLECTIONS);
+        assertEquals(6, ViewStreamLimits.MAX_MIRROR_REFLECTIONS);
         assertEquals(ViewStreamLimits.MAX_MIRROR_REFLECTIONS, harness.client.portals.size());
         assertEquals(ViewStreamLimits.MAX_MIRROR_REFLECTIONS, harness.access.contexts.size());
         assertEquals(2, new HashSet<>(harness.access.contexts.values()).size());
@@ -62,6 +62,12 @@ final class ViewStreamSessionNestedTest {
             assertEquals(initial, harness.client.portals);
             assertEquals(begins, harness.sent(ViewStreamMessageType.MESH_BEGIN));
         }
+        // Lowering the mirror limit should release the excess contexts immediately.
+        first.recursionDepth = 2;
+        first.geometryRevision++;
+        harness.tick();
+        assertEquals(3, harness.client.portals.size());
+        assertEquals(3, harness.access.contexts.size());
         harness.access.nested.put(first.id, List.of());
         harness.tick();
         assertEquals(1, harness.client.portals.size());

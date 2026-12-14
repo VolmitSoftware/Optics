@@ -17,6 +17,12 @@ public final class AperturePolygon {
     private static final int BOUNDARIES = 6;
     private static final int CLIPPED_VERTICES = 4 + BOUNDARIES;
 
+    /** Caller-owned clipping buffers. Reuse for successive projections on one thread. */
+    public static final class ProjectionScratch {
+        private final double[] corners = new double[8];
+        private final double[] work = clipWork();
+    }
+
     private final ApertureDescriptor geometry;
     private final boolean shaped;
     private final ShapeMesh[] meshes = new ShapeMesh[MAX_MESH_SUBDIVISIONS + 1];
@@ -31,6 +37,7 @@ public final class AperturePolygon {
     private final boolean reverseWinding;
     private final Plane plane;
     private final List<Rectangle> rectangles;
+    private final List<Rectangle> coverageRectangles;
     private PlaneShape planeShape;
 
     private AperturePolygon(ApertureDescriptor geometry) {
@@ -55,6 +62,7 @@ public final class AperturePolygon {
         plane = new Plane(normal.x(), normal.y(), normal.z(),
             -(normal.x() + normal.y() + normal.z()) * planeCoordinate);
         rectangles = mergeRows();
+        coverageRectangles = shaped ? List.of(new Rectangle(0, 0, width, height)) : rectangles;
     }
 
     public static AperturePolygon from(ApertureDescriptor geometry) {
@@ -127,18 +135,53 @@ public final class AperturePolygon {
     public List<ClipVertex> project(Rectangle rectangle, double[] matrix, ClipDepth depth) {
         Objects.requireNonNull(rectangle, "rectangle");
         requireViewProjection(matrix, depth);
-        double[] corners = {rectangle.minColumn(), rectangle.minRow(), rectangle.maxColumn(), rectangle.minRow(),
-            rectangle.maxColumn(), rectangle.maxRow(), rectangle.minColumn(), rectangle.maxRow()};
-        if (reverseWinding) {
-            corners = new double[]{corners[0], corners[1], corners[6], corners[7], corners[4], corners[5], corners[2], corners[3]};
-        }
-        double[] work = clipWork();
-        int count = clip(corners, 4, matrix, depth, work);
+        ProjectionScratch scratch = new ProjectionScratch();
+        int count = clipRectangle(rectangle, matrix, depth, scratch);
+        double[] work = scratch.work;
         List<ClipVertex> output = new ArrayList<>(count);
         for (int vertex = 0; vertex < count; vertex++) {
             output.add(new ClipVertex(work[vertex * 4], work[vertex * 4 + 1], work[vertex * 4 + 2], work[vertex * 4 + 3]));
         }
         return List.copyOf(output);
+    }
+
+    /** Conservative envelope for shaped surfaces. Unshaped masks retain their individual spans. */
+    public List<Rectangle> coverageRectangles() {
+        return coverageRectangles;
+    }
+
+    public record Bounds(double minX, double minY, double maxX, double maxY) {}
+
+    /** Device coordinates of the clipped opening, or null when no pixels can be covered. */
+    public Bounds projectedBounds(double[] matrix, ClipDepth depth, ProjectionScratch scratch) {
+        requireViewProjection(matrix, depth);
+        double[] work = scratch.work;
+        double left = 1, bottom = 1, right = -1, top = -1;
+        for (int i = 0; i < coverageRectangles.size(); i++) {
+            int count = clipRectangle(coverageRectangles.get(i), matrix, depth, scratch);
+            for (int at = 0; at < count * 4; at += 4) {
+                double x = work[at] / work[at + 3];
+                double y = work[at + 1] / work[at + 3];
+                left = Math.min(left, x);
+                bottom = Math.min(bottom, y);
+                right = Math.max(right, x);
+                top = Math.max(top, y);
+            }
+        }
+        return left < right && bottom < top ? new Bounds(left, bottom, right, top) : null;
+    }
+
+    private int clipRectangle(Rectangle r, double[] matrix, ClipDepth depth, ProjectionScratch scratch) {
+        double[] corners = scratch.corners;
+        corners[0] = r.minColumn();
+        corners[1] = r.minRow();
+        corners[2] = reverseWinding ? r.minColumn() : r.maxColumn();
+        corners[3] = reverseWinding ? r.maxRow() : r.minRow();
+        corners[4] = r.maxColumn();
+        corners[5] = r.maxRow();
+        corners[6] = reverseWinding ? r.maxColumn() : r.minColumn();
+        corners[7] = reverseWinding ? r.minRow() : r.maxRow();
+        return clip(corners, 4, matrix, depth, scratch.work);
     }
 
     static void requireViewProjection(double[] matrix, ClipDepth depth) {
@@ -187,6 +230,19 @@ public final class AperturePolygon {
             work[at + 1] = matrix[1] * x + matrix[5] * y + matrix[9] * z + matrix[13];
             work[at + 2] = matrix[2] * x + matrix[6] * y + matrix[10] * z + matrix[14];
             work[at + 3] = matrix[3] * x + matrix[7] * y + matrix[11] * z + matrix[15];
+        }
+        // A convex polygon wholly inside the clip planes needs no clipping or buffer copies.
+        boolean inside = true;
+        for (int at = 0; at < vertices * 4; at += 4) {
+            double w = work[at + 3];
+            if (Math.abs(work[at]) > w || Math.abs(work[at + 1]) > w
+                || work[at + 2] < (depth == ClipDepth.ZERO_TO_ONE ? 0 : -w)) {
+                inside = false;
+                break;
+            }
+        }
+        if (inside) {
+            return finish(work, vertices);
         }
         int count = vertices;
         int from = 0;

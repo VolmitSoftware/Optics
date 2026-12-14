@@ -996,7 +996,7 @@ public final class ViewStreamSession<O, B> {
         if (meshEnabled()) {
             portals.prepareNested(player, slot.contextId, null, slot.portalId);
             int depth = nativeRecursionDepth(slot.baseGeometry);
-            return refreshNativeNested(slot, portals, serverTick, 0, depth, slot.baseGeometry.mirror() ? 1 : 0, new int[]{ViewStreamLimits.MAX_NESTED_GEOMETRY});
+            return refreshNativeNested(slot, portals, serverTick, 0, depth, new int[]{ViewStreamLimits.MAX_NESTED_GEOMETRY});
         }
         if (!clientRecursion(slot.baseGeometry)) {
             if (slot.children.isEmpty()) {
@@ -1056,7 +1056,7 @@ public final class ViewStreamSession<O, B> {
     }
 
     private int refreshNativeNested(ViewStreamSlot<B> slot, ViewStreamEndpoints<O, B> portals, long serverTick,
-                                    int depth, int depthLimit, int mirrors, int[] remaining) {
+                                    int depth, int depthLimit, int[] remaining) {
         if (depth >= depthLimit || !clientRecursion(slot.baseGeometry) || remaining[0] <= 0) {
             boolean changed = !slot.children.isEmpty();
             detachChildren(slot);
@@ -1116,17 +1116,6 @@ public final class ViewStreamSession<O, B> {
                 }
                 cosmeticsChanged = refreshCosmetics(child, childId, portals);
             }
-            int childMirrors = mirrors + (child.baseGeometry.mirror() ? 1 : 0);
-            if (childMirrors > ViewStreamLimits.MAX_MIRROR_REFLECTIONS) {
-                slot.children.remove(child);
-                if (created) {
-                    portals.releaseNested(player, child.contextId);
-                } else {
-                    detachChild(child);
-                }
-                flags |= NESTED_GEOMETRY;
-                continue;
-            }
             visited.add(childId);
             if (created) {
                 publishGeometry(child, child.baseGeometry.withParent(slot.key), portals);
@@ -1135,7 +1124,7 @@ public final class ViewStreamSession<O, B> {
             }
             remaining[0]--;
             int descendants = refreshNativeNested(child, portals, serverTick, depth + 1,
-                Math.min(depthLimit, depth + 1 + nativeRecursionDepth(child.baseGeometry)), childMirrors, remaining);
+                Math.min(depthLimit, depth + 1 + nativeRecursionDepth(child.baseGeometry)), remaining);
             ApertureDescriptor composed = compose(child).withParent(slot.key);
             if (!composed.equals(child.geometry())) {
                 publishGeometry(child, composed, portals);
@@ -1242,8 +1231,10 @@ public final class ViewStreamSession<O, B> {
         if (geometry.recursionDepth() <= 0) {
             return 0;
         }
-        return geometry.mirror() ? ViewStreamLimits.MAX_GEOMETRY_DEPTH - 1
-            : Math.min(geometry.recursionDepth(), ViewStreamLimits.MAX_LINKED_GEOMETRY_DEPTH - 1);
+        // The stream counts descendants. A depth of one still subscribes to the
+        // first child, and the wire limit includes the primary view itself.
+        int limit = geometry.mirror() ? ViewStreamLimits.MAX_MIRROR_REFLECTIONS : ViewStreamLimits.MAX_LINKED_GEOMETRY_DEPTH;
+        return Math.min(geometry.recursionDepth(), limit - 1);
     }
 
     private boolean clientRecursion(ApertureDescriptor geometry) {
