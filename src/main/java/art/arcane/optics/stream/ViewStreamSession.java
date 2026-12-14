@@ -974,8 +974,12 @@ public final class ViewStreamSession<O, B> {
             }
         }
         boolean fullScene = slot.needFullScene;
-        if (!slot.effects && meshEnabled()) {
+        boolean meshView = meshEnabled();
+        if (meshView) {
+            // Emitters can be visible before a projection has a terrain stream.
             queued |= refreshAffine(slot, serverTick);
+        }
+        if (!slot.effects && meshView) {
             ViewStreamMessage.Environment environment = platform.scene().environment(player, slot.portalId, slot.key, serverTick, fullScene);
             if (environment != null) {
                 inbox.add(new Scene<B>(slot, environment));

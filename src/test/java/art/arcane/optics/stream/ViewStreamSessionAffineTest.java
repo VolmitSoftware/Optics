@@ -29,6 +29,27 @@ class ViewStreamSessionAffineTest {
     }
 
     @Test
+    void anEffectOnlyOpeningReceivesItsPoseWithoutClaimingTerrain() throws ViewStreamProtocolException {
+        var harness = session(0, SessionHarness.NATIVE_CAPS);
+        harness.access.interest.clear();
+        harness.access.effect(root);
+        harness.tick();
+        var initial = geometryAndPoses(harness);
+        assertEquals(2, initial.size());
+        assertPair(initial, 0, 1, 0);
+        assertTrue(harness.access.meshRequests.isEmpty());
+        scene.animateRoot = true;
+        harness.tick();
+        var moved = geometryAndPoses(harness);
+        assertEquals(1, moved.size());
+        var pose = assertInstanceOf(PortalAffine.class, moved.getFirst());
+        assertEquals(((Portal) initial.getFirst()).portalKey(), pose.portalKey());
+        assertEquals(2, pose.apertureToSource().translation().y());
+        assertTrue(harness.access.meshRequests.isEmpty());
+        assertTrue(harness.warnings.isEmpty(), harness.warnings.toString());
+    }
+
+    @Test
     void eachGeometryPublicationResendsItsOwnPoseEvenWhenThePoseDidNotChange() throws ViewStreamProtocolException {
         var harness = session(0, SessionHarness.NATIVE_CAPS);
         harness.tick();
@@ -99,6 +120,7 @@ class ViewStreamSessionAffineTest {
 
     private final class Scene implements ViewStreamScene<String> {
         boolean animate;
+        boolean animateRoot;
         int requests;
 
         @Override
@@ -106,10 +128,10 @@ class ViewStreamSessionAffineTest {
             requests++;
             boolean nested = branch.equals(endpoint);
             assertTrue(nested || root.id.equals(endpoint));
-            if (!full && !(nested && animate)) {
+            if (!full && !(nested ? animate : animateRoot)) {
                 return null;
             }
-            return new PortalAffine(key, tick, Affine.translation(nested ? 8 : 0, animate ? tick : 0, 0),
+            return new PortalAffine(key, tick, Affine.translation(nested ? 8 : 0, animate || animateRoot ? tick : 0, 0),
                 Affine.IDENTITY, ShapeDescriptor.FULL);
         }
 
