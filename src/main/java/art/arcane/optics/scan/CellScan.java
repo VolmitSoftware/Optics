@@ -4,6 +4,7 @@ package art.arcane.optics.scan;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.function.Supplier;
+import java.util.function.BiPredicate;
 import art.arcane.optics.internal.occlusion.LocalOccupancy;
 import art.arcane.optics.math.Vec3d;
 import art.arcane.optics.aperture.Endpoint;
@@ -19,6 +20,7 @@ import it.unimi.dsi.fastutil.longs.LongArrayList;
 import it.unimi.dsi.fastutil.longs.LongIterator;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
 import it.unimi.dsi.fastutil.longs.LongSet;
+import it.unimi.dsi.fastutil.longs.LongSets;
 import it.unimi.dsi.fastutil.objects.ObjectIterator;
 
 import art.arcane.optics.frame.Frame;
@@ -544,6 +546,68 @@ public final class CellScan<B, M, W, P extends Endpoint, V extends ContentView<B
         clearPassHoldRequests();
         removedClaimsResolved = false;
         scanCommitted = true;
+    }
+
+    /**
+     * Patch visible solid-to-solid substitutions with identical light and occlusion behavior.
+     * Validate the whole batch before mutating the committed map. ClaimSet keeps independent
+     * values for the last submission, so a delta can reuse the same source map.
+     */
+    public ClaimSet.ClaimDelta<BlockClaim<B, V>> patchOpaque(ScanDestination<P, V> destination, LongSet edits,
+                                                          BiPredicate<B, B> equivalent) {
+        if (!scanCommitted || !completeGeometry || pending != null || preparedResult || scannedBlackout
+            || !heldSince.isEmpty() || hasUnresolvedOcclusion() || remoteFootprint.nested() || edits.isEmpty()
+            || scannedLocalView != destination.localView() || scannedDestinationView != destination.destView()
+            || scannedLocalRevision != scannedLocalView.getRevision()
+            || scannedDestinationRevision != scannedDestinationView.getRevision()) {
+            return null;
+        }
+        var replacements = new Long2ObjectOpenHashMap<BlockClaim<B, V>>(edits.size());
+        OpticTransform inverse = cellTransform.inverse();
+        LongIterator it = edits.iterator();
+        while (it.hasNext()) {
+            long remote = it.nextLong();
+            long key = inverse.cell(remote);
+            BlockClaim<B, V> old = projected.get(key);
+            if (old == null || old.isHeld() || old.isBlackout() || old.isMaskAir()
+                || old.getLightRemoteKey() != remote || old.getLightView() != scannedDestinationView
+                || projectedBlockEntities.containsKey(key) || cellTransform.cell(key) != remote) {
+                return null;
+            }
+            if (scannedMapping.mergedSlabs()) {
+                var normal = committedLocalFrame.getNormal();
+                double depth = Math.abs(normal.x() * (CellKeys.unpackX(key) + 0.5 - scannedMapping.localOriginX())
+                    + normal.y() * (CellKeys.unpackY(key) + 0.5 - scannedMapping.localOriginY())
+                    + normal.z() * (CellKeys.unpackZ(key) + 0.5 - scannedMapping.localOriginZ()));
+                if (depth + 2 >= scannedMapping.mergeDistance()) {
+                    return null;
+                }
+            }
+            int x = CellKeys.unpackX(remote);
+            int z = CellKeys.unpackZ(remote);
+            if (!scannedDestinationView.isChunkReady(x, z)) {
+                return null;
+            }
+            B data = scannedDestinationView.sampleBlockData(x, CellKeys.unpackY(remote), z);
+            if (!patchable(old.getData()) || !patchable(data) || !equivalent.test(old.getData(), data)) {
+                return null;
+            }
+            if (!old.getData().equals(data)) {
+                replacements.put(key, new BlockClaim<>(data, scannedDestinationView, remote, false, old.getLightingPolicy()));
+            }
+        }
+        projected.putAll(replacements);
+        memo.clearDestinationSamples();
+        return new ClaimSet.ClaimDelta<>(projected, projected, replacements.keySet(), LongSets.EMPTY_SET);
+    }
+
+    private boolean patchable(B data) {
+        var blocks = memo.blocks();
+        if (data == null || blocks.isOccluded(data) || !blocks.occludes(data) || blocks.requiresTransform(data)) {
+            return false;
+        }
+        M material = blocks.material(data);
+        return !blocks.blockEntityCandidate(material) && !LodPolicy.isDetail(blocks.materialName(material));
     }
 
     public boolean canResumeOcclusion(ScanDestination<P, V> destination, Vec3d eye, ViewVolume frustum) {

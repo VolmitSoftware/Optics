@@ -72,6 +72,11 @@ public final class ClientSweepScene {
 
     ClientSweepScene(ApertureCells aperture, Frame localFrame, Frame remoteFrame, Vec3d remoteOrigin,
                      int depth, int lateral) {
+        this(aperture, localFrame, remoteFrame, remoteOrigin, depth, lateral, ClientSweepScene::destinationContent);
+    }
+
+    ClientSweepScene(ApertureCells aperture, Frame localFrame, Frame remoteFrame, Vec3d remoteOrigin,
+                     int depth, int lateral, CellContent content) {
         this.aperture = aperture;
         this.localFrame = localFrame;
         this.remoteFrame = remoteFrame;
@@ -80,7 +85,7 @@ public final class ClientSweepScene {
         this.depth = depth;
         this.lateral = lateral;
         this.localView = new SceneView(UUID.fromString("00000000-0000-0000-0000-00000000000a"), ClientSweepScene::localContent);
-        this.destView = new SceneView(UUID.fromString("00000000-0000-0000-0000-00000000000b"), ClientSweepScene::destinationContent);
+        this.destView = new SceneView(UUID.fromString("00000000-0000-0000-0000-00000000000b"), content);
         this.localPortal = new ScanPortal(UUID.fromString("00000000-0000-0000-0000-000000000001"), localOrigin, localFrame);
         this.remotePortal = new ScanPortal(UUID.fromString("00000000-0000-0000-0000-000000000002"), remoteOrigin, remoteFrame);
     }

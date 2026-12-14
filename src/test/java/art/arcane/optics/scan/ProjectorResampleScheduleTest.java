@@ -9,12 +9,65 @@ import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import art.arcane.optics.math.CellKeys;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import art.arcane.optics.view.WorldChangeTracker;
 
 class ProjectorResampleScheduleTest {
     private static final ResampleSchedule.Cadence CADENCE = new ResampleSchedule.Cadence(1, 4, 4, 1);
     private static final ViewCadence STANDARD_VIEW = new ViewCadence(64, 60, 10, true);
+
+    @Test
+    void editsDuringDeliveryRemainPendingAndCannotDelayTheFullRefresh() {
+        var tracker = new WorldChangeTracker();
+        var world = UUID.randomUUID();
+        var footprint = new RemoteFootprint();
+        footprint.record(-1, 64, 16);
+        var schedule = new ResampleSchedule(() -> STANDARD_VIEW, () -> tracker, () -> CADENCE);
+        schedule.consumeForcedResample(true);
+        schedule.noteSourceViewRevision(7);
+        tracker.markChanged(world, -1, 64, 16);
+        tracker.markChanged(world, -1, 64, 16);
+        tracker.markChanged(world, 1000, 64, 16);
+        schedule.beginBlockPass(4);
+        assertTrue(schedule.stableResample(true, 7, false, world, 0, 0, footprint));
+        var edits = schedule.pendingBlocks(world, footprint, 7);
+        assertEquals(1, edits.keys().size());
+        assertTrue(edits.keys().contains(CellKeys.pack(-1, 64, 16)));
+        tracker.markChanged(world, -2, 64, 16);
+        schedule.acceptBlocks(edits);
+        schedule.beginBlockPass(8);
+        assertTrue(schedule.stableResample(true, 7, false, world, 0, 0, footprint));
+        var second = schedule.pendingBlocks(world, footprint, 7);
+        assertEquals(1, second.keys().size());
+        assertTrue(second.keys().contains(CellKeys.pack(-2, 64, 16)));
+        assertNull(schedule.pendingBlocks(world, footprint, 8));
+        schedule.acceptBlocks(second);
+        schedule.beginBlockPass(1200);
+        assertTrue(schedule.stableResample(true, 7, false, world, 0, 0, footprint));
+        assertNull(schedule.pendingBlocks(world, footprint, 7));
+    }
+
+    @Test
+    void sectionColumnOrLostHistoryCannotBeTreatedAsPointEdits() {
+        for (int mode = 0; mode < 3; mode++) {
+            var tracker = new WorldChangeTracker();
+            var world = UUID.randomUUID();
+            var footprint = new RemoteFootprint();
+            footprint.record(0, 64, 0);
+            var schedule = new ResampleSchedule(() -> STANDARD_VIEW, () -> tracker, () -> CADENCE);
+            schedule.consumeForcedResample(true);
+            schedule.noteSourceViewRevision(0);
+            if (mode == 0) tracker.markSectionChanged(world, 0, 4, 0);
+            if (mode == 1) tracker.markChanged(world, 0, 0);
+            if (mode == 2) tracker.clearWorld(world);
+            tracker.markChanged(world, 0, 64, 0);
+            schedule.beginBlockPass(4);
+            assertTrue(schedule.stableResample(true, 0, false, world, 0, 0, footprint));
+            assertNull(schedule.pendingBlocks(world, footprint, 0));
+        }
+    }
 
     @Test
     void unchangedRemoteRevisionDoesNotTriggerPeriodicResamples() {

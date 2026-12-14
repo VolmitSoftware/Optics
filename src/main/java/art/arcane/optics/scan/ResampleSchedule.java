@@ -1,6 +1,9 @@
 package art.arcane.optics.scan;
 
 
+import art.arcane.optics.math.CellKeys;
+import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
@@ -32,6 +35,7 @@ public final class ResampleSchedule {
     private long entityPassCount;
     private long lastSourceViewRevision;
     private long lastResampleVersion;
+    private long lastFullResampleTick;
     private long lastRemoteRevision;
     private boolean pendingRemoteResample;
     private boolean pendingDestinationChange;
@@ -99,6 +103,7 @@ public final class ResampleSchedule {
         boolean forced = stableResample || pendingRemoteResample;
         pendingRemoteResample = false;
         if (forced) {
+            lastFullResampleTick = currentPassTick;
             lastResampleTick = currentPassTick;
             pendingDestinationChange = false;
             WorldChangeTracker changes = tracker.get();
@@ -134,10 +139,47 @@ public final class ResampleSchedule {
             }
         }
         long elapsedTicks = Math.max(0L, currentPassTick - lastResampleTick);
-        if (elapsedTicks >= fullRefreshBackstopTicks()) {
+        if (currentPassTick - lastFullResampleTick >= fullRefreshBackstopTicks()) {
             return true;
         }
         return pendingDestinationChange && elapsedTicks >= stableResampleCadenceTicks();
+    }
+
+    public record BlockEdits(long throughVersion, LongSet keys) {
+    }
+
+    /** Collect only exact block events. A lost event, a chunk refresh or a nested view needs a full scan. */
+    public BlockEdits pendingBlocks(UUID world, RemoteFootprint footprint, long revision) {
+        WorldChangeTracker changes = tracker.get();
+        if (!pendingDestinationChange || pendingRemoteResample || changes == null || world == null
+            || footprint.nested() || revision != lastSourceViewRevision
+            || currentPassTick - lastFullResampleTick >= fullRefreshBackstopTicks()) {
+            return null;
+        }
+        LongOpenHashSet keys = new LongOpenHashSet();
+        long through = changes.unaffectedThrough(world, footprint.queryMinChunkX(), footprint.queryMinChunkZ(),
+            footprint.queryMaxChunkX(), footprint.queryMaxChunkZ(), lastResampleVersion, new WorldChangeFilter() {
+                @Override
+                public boolean affectsBlock(int x, int y, int z) {
+                    if (footprint.affectsBlock(x, y, z)) {
+                        keys.add(CellKeys.pack(x, y, z));
+                    }
+                    return false;
+                }
+
+                @Override
+                public boolean affectsColumn(int x, int z) {
+                    return footprint.affectsColumn(x, z);
+                }
+            });
+        return through == WorldChangeTracker.AFFECTED || keys.isEmpty() ? null : new BlockEdits(through, keys);
+    }
+
+    /** Advance only to the captured version. Edits arriving during delivery remain pending. */
+    public void acceptBlocks(BlockEdits edits) {
+        lastResampleTick = currentPassTick;
+        lastResampleVersion = edits.throughVersion();
+        pendingDestinationChange = false;
     }
 
     public long destinationUnaffectedThrough(UUID destWorldId, double originX, double originZ, long sinceVersion,

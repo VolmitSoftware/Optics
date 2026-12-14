@@ -101,9 +101,18 @@ public final class PassPlanner {
         return new PassPlan(resume ? PassPlan.Kind.RESUME_OCCLUSION : PassPlan.Kind.RESCAN, flags, reasons, revision);
     }
 
+    public static boolean canPatchDestination(PassInputs inputs) {
+        return inputs.stableResample && !inputs.recursiveSamplesCached && !inputs.blackout
+            && stableGeometry(inputs) && revision(inputs) == inputs.committedRevision;
+    }
+
     private static boolean reusableFacts(PassInputs inputs) {
+        return !inputs.stableResample && stableGeometry(inputs);
+    }
+
+    private static boolean stableGeometry(PassInputs inputs) {
         return inputs.committed && inputs.hasProjection && inputs.camera && !inputs.invalidated && !inputs.fullSendPending
-            && !inputs.dissolving && !inputs.unresolvedOcclusion && !inputs.stableResample && !inputs.remoteResamplePending
+            && !inputs.dissolving && !inputs.unresolvedOcclusion && !inputs.remoteResamplePending
             && !inputs.lightingDue && !inputs.localDirty && !inputs.holdsExposed && !inputs.cullingChanged
             && !cameraMoved(inputs) && !sideChanged(inputs);
     }
