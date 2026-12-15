@@ -5,6 +5,7 @@ import art.arcane.optics.frame.Frame;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Angles.Look;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.transform.Affine;
 
 public final class ArrivalOrientation {
     private static final Vec3d WORLD_UP = new Vec3d(0.0D, 1.0D, 0.0D);
@@ -27,6 +28,27 @@ public final class ArrivalOrientation {
             return LookTransfer.of(flipUpright(forward, exitView), flipUpright(up, exitView));
         }
         return LookTransfer.of(forward, up);
+    }
+
+    /** A continuously oriented pair of portals, including rotations between block axes. */
+    public static LookTransfer transfer(Affine toward, Vec3d exitNormal, boolean front, OrientationRule rule,
+                                        GravityFrame before, GravityFrame after, Look look) {
+        Vec3d normal = exitNormal.normalize();
+        if (rule == OrientationRule.SNAP) {
+            Look snapped = Look.of(after.toLocal(normal.multiply(front ? -1 : 1)));
+            return new LookTransfer(snapped.yaw(), snapped.pitch(), 0);
+        }
+        Vec3d direction = before.toWorld(Angles.direction(look.yaw(), look.pitch()));
+        Vec3d up = before.toWorld(LookTransfer.cameraUp(look.yaw(), look.pitch()));
+        if (rule != OrientationRule.LOOK) {
+            direction = toward.vector(direction);
+            up = toward.vector(up);
+            if (rule == OrientationRule.MIRROR) {
+                direction = Angles.reflect(direction, normal);
+                up = Angles.reflect(up, normal);
+            }
+        }
+        return LookTransfer.of(after.toLocal(direction.normalize()), after.toLocal(up.normalize()));
     }
 
     public static Vec3d direction(PlaneCrossing crossing, Frame exitFrame, OrientationRule rule, boolean gravityFlip) {

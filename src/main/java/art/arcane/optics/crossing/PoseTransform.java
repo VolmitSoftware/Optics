@@ -7,6 +7,7 @@ import art.arcane.optics.frame.Similarity;
 import art.arcane.optics.math.Angles;
 import art.arcane.optics.math.Angles.Look;
 import art.arcane.optics.math.Vec3d;
+import art.arcane.optics.transform.Affine;
 
 public final class PoseTransform {
     private static final float HALF_TURN = 180.0F;
@@ -23,6 +24,23 @@ public final class PoseTransform {
     public static Pose apply(Pose pose, Similarity transform) {
         return mapped(pose, transform.point(pose.position()), transform.point(pose.previousPosition()), transform.point(pose.oldPosition()),
             transform.vector(pose.velocity()), new Rotation(transform.rigid().permutation()));
+    }
+
+    /**
+     * Carry interpolation history to an authoritative landing. The host can adjust the exit
+     * for eye height, gravity, momentum or a moving surface. Only the displacement from
+     * the current position follows the transform. Look changes stay relative to the accepted look.
+     */
+    public static Pose rebase(Pose source, Affine toward, Vec3d position, Vec3d velocity, Look look) {
+        Vec3d previous = position.add(toward.vector(source.previousPosition().subtract(source.position())));
+        Vec3d old = position.add(toward.vector(source.oldPosition().subtract(source.position())));
+        float yaw = Angles.unwrap(look.yaw(), source.yaw());
+        float turn = yaw - source.yaw();
+        float previousPitch = Math.clamp(look.pitch() + source.previousPitch() - source.pitch(), -90.0F, 90.0F);
+        float body = Angles.unwrap(source.bodyYaw() + turn, yaw);
+        float head = Angles.unwrap(source.headYaw() + turn, yaw);
+        return new Pose(position, previous, old, velocity, yaw, look.pitch(), Angles.unwrap(source.previousYaw() + turn, yaw), previousPitch,
+            body, Angles.unwrap(source.previousBodyYaw() + turn, body), head, Angles.unwrap(source.previousHeadYaw() + turn, head));
     }
 
     public static Pose orient(Pose pose, AxisPermutation rotation) {
