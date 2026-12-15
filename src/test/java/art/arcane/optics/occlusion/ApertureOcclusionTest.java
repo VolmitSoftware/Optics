@@ -164,7 +164,30 @@ class ApertureOcclusionTest {
     }
 
     @Test
-    void tiltedOrIntersectingExitCannotEstablishOcclusion() {
+    void tiltedExitsOnlyUseTerrainBeyondTheirVisibleSide() {
+        Random random = new Random(2397);
+        for (int i = 0; i < 4096; i++) {
+            var normal = new Vec3d(random.nextDouble(-1, 1), random.nextDouble(-1, 1), random.nextDouble(-1, 1)).normalize();
+            var point = new Vec3d(random.nextDouble(-3e7, 3e7), random.nextDouble(-64, 300), random.nextDouble(-3e7, 3e7));
+            var eye = point.subtract(normal.multiply(random.nextDouble(2, 30)));
+            var centre = point.add(normal.multiply(18));
+            var half = new Vec3d(1, 1, 1);
+            var target = new Box(centre.subtract(half), centre.add(half));
+            var reads = new AtomicInteger();
+            assertTrue(ApertureOcclusion.hiddenBeyond(eye, target, point, normal, (x, y, z) -> {
+                reads.incrementAndGet();
+                return new Vec3d(x + .5, y + .5, z + .5).subtract(point).dot(normal) > 3;
+            }));
+            assertTrue(reads.get() <= ApertureOcclusion.READS_PER_AXIS);
+            assertFalse(ApertureOcclusion.hiddenBeyond(eye, target, point, normal, (x, y, z) ->
+                new Vec3d(x + .5, y + .5, z + .5).subtract(point).dot(normal) < 0));
+            assertFalse(ApertureOcclusion.hiddenBeyond(eye, target, point, normal.negate(), (x, y, z) -> true));
+            assertFalse(ApertureOcclusion.hiddenBeyond(eye, target, centre, normal, (x, y, z) -> true));
+        }
+    }
+
+    @Test
+    void invalidOrIntersectingExitCannotEstablishOcclusion() {
         var eye = new Vec3d(.5, .5, -12.5);
         var box = new Box(-1, 2, -1, 2, 5, 5);
         ApertureOcclusion.Opaque noReads = (x, y, z) -> { throw new AssertionError("no valid layer"); };

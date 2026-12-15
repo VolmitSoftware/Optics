@@ -6,4 +6,10 @@ Build with Java 25 from the repository root: `./gradlew build` compiles and test
 
 Documentation lives on the Volmit wiki at `/optics`. The [Optics manual](https://github.com/VolmitSoftware/docs/blob/master/optics.md) covers transforms, shapes, animation, portals, crossing, projection, world views, entities, fidelity, ClientView and host interfaces. The [demonstrations](https://github.com/VolmitSoftware/docs/blob/master/optics/12-demonstrations.md) describe the standalone Paper demo plugin and its first-person renderer comparisons.
 
+## Skipping hidden openings
+
+Call `ApertureOcclusion.hidden(eye, bounds, blocks)` before preparing a destination. Supply the opening's enclosing box in the eye's world. The callback should return true only for a loaded, fully opaque cube. Treat missing, stale, transparent and partial blocks as open.
+
+For a reflected or transformed camera, use `hiddenBeyond(eye, bounds, point, normal, blocks)`. Supply a point on the exit and a unit normal pointing into the visible half-space, all in the same coordinates as the virtual eye. This excludes terrain clipped by the exit. Both methods limit block reads and return false if they cannot establish full coverage. Check again after camera, terrain or aperture changes.
+
 See [LICENSE](LICENSE).

@@ -31,19 +31,61 @@ public final class ApertureOcclusion {
 
     /**
      * A reflected or teleported eye can sit behind terrain that the renderer clips away.
-     * Project from the virtual eye and start testing at the first complete layer on the
-     * visible side of an axis-aligned exit. An unknown or tilted clip plane fails open.
+     * Project from the virtual eye but only count blockers beyond the exit plane.
+     * The normal must be a unit vector pointing into the visible half-space.
      */
     public static boolean hiddenBeyond(Vec3d eye, Box bounds, Vec3d point, Vec3d normal, Opaque blocks) {
         int axis = normal.x() != 0 ? 0 : normal.y() != 0 ? 1 : 2;
         double direction = normal.component(axis);
         double clip = point.component(axis);
-        if (Math.abs(direction) != 1.0 || normal.component((axis + 1) % 3) != 0 || normal.component((axis + 2) % 3) != 0
-            || !inRange(clip) || !valid(eye, bounds) || direction * (clip - eye.component(axis)) < 0) {
+        if (!valid(eye, bounds) || !inRange(clip)) return false;
+        if (normal.component((axis + 1) % 3) != 0 || normal.component((axis + 2) % 3) != 0) {
+            return tilted(eye, bounds, point, normal, blocks);
+        }
+        if (Math.abs(direction) != 1.0 || direction * (clip - eye.component(axis)) < 0) {
             return false;
         }
         double nearest = direction > 0 ? bounds.min(axis) : bounds.max(axis);
         return direction * (nearest - clip) >= 1 + NEAR_MARGIN && covered(eye, bounds, blocks, axis, clip);
+    }
+
+    private static boolean tilted(Vec3d eye, Box bounds, Vec3d point, Vec3d normal, Opaque blocks) {
+        if (!normal.isFinite() || Math.abs(normal.lengthSquared() - 1) > 1e-8) return false;
+        double behind = 0;
+        double beyond = 0;
+        double margin = NEAR_MARGIN;
+        for (int axis = 0; axis < 3; axis++) {
+            double n = normal.component(axis);
+            double p = point.component(axis);
+            if (!inRange(p)) return false;
+            behind += n * (p - eye.component(axis));
+            beyond += n * ((n > 0 ? bounds.min(axis) : bounds.max(axis)) - p);
+            // Leave room for an entire blocker between its ray sample and the plane.
+            margin += Math.abs(n);
+        }
+        if (behind < 0 || beyond <= margin) return false;
+
+        // Signed distance varies linearly along each ray. At this fraction even
+        // the nearest corner has cleared the exit. Pick the axis with the most
+        // complete layers left after the furthest corner has reached that fraction.
+        double fraction = (behind + margin) / (behind + beyond);
+        int best = -1;
+        double start = 0;
+        double span = 1 + NEAR_MARGIN;
+        for (int axis = 0; axis < 3; axis++) {
+            double origin = eye.component(axis);
+            int step = origin < bounds.min(axis) ? 1 : -1;
+            double far = step > 0 ? bounds.max(axis) : bounds.min(axis);
+            double near = step > 0 ? bounds.min(axis) : bounds.max(axis);
+            double cut = origin + (far - origin) * fraction;
+            double remaining = step * (near - cut);
+            if (remaining > span) {
+                best = axis;
+                start = cut;
+                span = remaining;
+            }
+        }
+        return best >= 0 && covered(eye, bounds, blocks, best, start);
     }
 
     private static boolean valid(Vec3d eye, Box bounds) {
