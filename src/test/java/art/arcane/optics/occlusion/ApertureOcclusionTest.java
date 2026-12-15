@@ -106,6 +106,64 @@ class ApertureOcclusionTest {
     }
 
     @Test
+    void overlappingHalfWallsAndFloorsHideAnOpeningInEitherOrderOnlyBeyondTheExit() {
+        for (int axis = 0; axis < 3; axis++) {
+            int depth = axis;
+            var direction = List.of(Vec3d.UNIT_X, Vec3d.UNIT_Y, Vec3d.UNIT_Z).get(depth);
+            for (int cross : new int[]{(axis + 1) % 3, (axis + 2) % 3}) {
+                for (int sign : new int[]{-1, 1}) {
+                    for (int offset : new int[]{-29_999_900, 0, 29_999_900}) {
+                        Vec3d eye = new Vec3d(offset + .5, offset + .5, offset + .5);
+                        Vec3d centre = eye.add(direction.multiply(sign * 17));
+                        Vec3d half = new Vec3d(5, 5, 5).subtract(direction.multiply(5));
+                        Box box = new Box(centre.subtract(half), centre.add(half));
+                        for (int order : new int[]{-1, 1}) {
+                            var reads = new AtomicInteger();
+                            ApertureOcclusion.Opaque steps = (x, y, z) -> {
+                                reads.incrementAndGet();
+                                int[] pos = {x, y, z};
+                                int d = sign * (pos[depth] - offset);
+                                int c = order * (pos[cross] - offset);
+                                return d == 5 && c <= 0 || d == 9 && c >= 0;
+                            };
+                            Vec3d normal = direction.multiply(sign);
+                            assertTrue(ApertureOcclusion.hidden(eye, box, steps));
+                            assertTrue(reads.get() <= ApertureOcclusion.READS_PER_AXIS);
+                            assertTrue(ApertureOcclusion.hiddenBeyond(eye, box, eye.add(normal), normal, steps));
+                            assertFalse(ApertureOcclusion.hiddenBeyond(eye, box, eye.add(normal.multiply(6)), normal, steps));
+                            assertFalse(ApertureOcclusion.hidden(eye, box, (x, y, z) -> {
+                                int[] pos = {x, y, z};
+                                return pos[cross] != offset && steps.fullCube(x, y, z);
+                            }), "a one-cell slit must remain visible");
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void oneContinuousLineOfSightThroughStaggeredWindowsIsNeverCulled() {
+        Random random = new Random(237518);
+        for (int i = 0; i < 8192; i++) {
+            var eye = new Vec3d(random.nextDouble(-12, 12), random.nextDouble(-12, 12), random.nextDouble(-2, 0));
+            var min = new Vec3d(random.nextDouble(-8, 1), random.nextDouble(-8, 1), random.nextDouble(13, 18));
+            var max = min.add(new Vec3d(random.nextDouble(2, 8), random.nextDouble(2, 8), random.nextDouble(0, 4)));
+            var target = new Box(min, max);
+            var point = new Vec3d(random.nextDouble(min.x(), max.x()), random.nextDouble(min.y(), max.y()),
+                random.nextDouble(min.z(), max.z()));
+            var reads = new AtomicInteger();
+            assertFalse(ApertureOcclusion.hiddenBeyond(eye, target, Vec3d.ZERO, Vec3d.UNIT_Z, (x, y, z) -> {
+                reads.incrementAndGet();
+                if (z % 3 != 0) return false;
+                var hit = eye.lerp(point, (z + .5 - eye.z()) / (point.z() - eye.z()));
+                return x != hit.blockX() || y != hit.blockY();
+            }));
+            assertTrue(reads.get() <= ApertureOcclusion.READS_PER_AXIS);
+        }
+    }
+
+    @Test
     void tiltedOrIntersectingExitCannotEstablishOcclusion() {
         var eye = new Vec3d(.5, .5, -12.5);
         var box = new Box(-1, 2, -1, 2, 5, 5);

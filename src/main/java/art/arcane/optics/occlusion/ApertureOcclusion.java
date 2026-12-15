@@ -21,8 +21,8 @@ public final class ApertureOcclusion {
     /**
      * Returns true only if every ray from the eye to the box must meet an opaque cell.
      * Project the box onto a plane halfway through each intervening layer of cells.
-     * One complete layer across the projected rectangle suffices. Missing or partially
-     * covered layers, including diagonal arrangements, may leave an opening visible.
+     * A complete layer suffices. Partial layers can narrow the cone for subsequent
+     * tests, so overlapping walls at different depths can also prove occlusion.
      */
     public static boolean hidden(Vec3d eye, Box bounds, Opaque blocks) {
         return valid(eye, bounds) && (covered(eye, bounds, blocks, 0, eye.x())
@@ -77,9 +77,11 @@ public final class ApertureOcclusion {
         double minV = lower(target.min(v) - b, near, far);
         double maxU = -lower(a - target.max(u), near, far);
         double maxV = -lower(b - target.max(v), near, far);
+        double midU = (minU + maxU) * .5;
+        double midV = (minV + maxV) * .5;
         int budget = READS_PER_AXIS;
-        int layer = (int) Math.floor(start) + step;
-        for (; budget > 0; layer += step) {
+        int first = (int) Math.floor(start) + step;
+        for (int layer = first; budget > 0; layer += step) {
             double distance = step * (layer + .5 - origin);
             if (distance + .5 > near) {
                 return false;
@@ -87,28 +89,66 @@ public final class ApertureOcclusion {
             if (step * (layer + .5 - start) - .5 < NEAR_MARGIN) {
                 continue;
             }
+            // A single open cell rules out a complete layer. Probe the centre
+            // ray first so open space and aligned windows take one read each.
+            int probeU = (int) Math.floor(a + distance * midU);
+            int probeV = (int) Math.floor(b + distance * midV);
+            budget--;
+            if (!solid(blocks, axis, layer, probeU, probeV)) continue;
             int left = (int) Math.floor(a + distance * minU - EDGE_MARGIN);
             int right = (int) Math.floor(a + distance * maxU + EDGE_MARGIN);
             int bottom = (int) Math.floor(b + distance * minV - EDGE_MARGIN);
             int top = (int) Math.floor(b + distance * maxV + EDGE_MARGIN);
-            if ((right - (double) left + 1) * (top - (double) bottom + 1) > budget) {
+            if ((right - (double) left + 1) * (top - (double) bottom + 1) > budget + 1) {
                 return false;
             }
-            boolean solid = true;
-            for (int i = left; solid && i <= right; i++) {
+            if (left == right && bottom == top) return true;
+
+            int gapLeft = Integer.MAX_VALUE;
+            int gapRight = Integer.MIN_VALUE;
+            int gapBottom = Integer.MAX_VALUE;
+            int gapTop = Integer.MIN_VALUE;
+            for (int i = left; i <= right; i++) {
                 for (int j = bottom; j <= top; j++) {
+                    if (i == probeU && j == probeV) continue;
                     budget--;
-                    solid = switch (axis) {
-                        case 0 -> blocks.fullCube(layer, i, j);
-                        case 1 -> blocks.fullCube(j, layer, i);
-                        default -> blocks.fullCube(i, j, layer);
-                    };
-                    if (!solid) break;
+                    if (solid(blocks, axis, layer, i, j)) continue;
+                    gapLeft = Math.min(gapLeft, i);
+                    gapRight = i;
+                    gapBottom = Math.min(gapBottom, j);
+                    gapTop = Math.max(gapTop, j);
                 }
             }
-            if (solid) return true;
+            if (gapLeft > gapRight) return true;
+
+            // Every surviving ray passes through a gap. Bound all gaps together,
+            // expanding their edges so that grazing rays always remain candidates.
+            double u0 = Math.max(minU, (gapLeft - a - EDGE_MARGIN) / distance);
+            double u1 = Math.min(maxU, (gapRight + 1.0 - a + EDGE_MARGIN) / distance);
+            double v0 = Math.max(minV, (gapBottom - b - EDGE_MARGIN) / distance);
+            double v1 = Math.min(maxV, (gapTop + 1.0 - b + EDGE_MARGIN) / distance);
+            if (u0 > u1 || v0 > v1) return false;
+            if (u0 > minU || u1 < maxU || v0 > minV || v1 < maxV) {
+                minU = u0;
+                maxU = u1;
+                minV = v0;
+                maxV = v1;
+                midU = (u0 + u1) * .5;
+                midV = (v0 + v1) * .5;
+                // The old centre ray may no longer be part of the cone. Revisit
+                // earlier layers without replenishing the original read budget.
+                layer = first - step;
+            }
         }
         return false;
+    }
+
+    private static boolean solid(Opaque blocks, int axis, int layer, int u, int v) {
+        return switch (axis) {
+            case 0 -> blocks.fullCube(layer, u, v);
+            case 1 -> blocks.fullCube(v, layer, u);
+            default -> blocks.fullCube(u, v, layer);
+        };
     }
 
     private static double lower(double offset, double near, double far) {
