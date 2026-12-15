@@ -4,6 +4,7 @@ import art.arcane.optics.math.Box;
 import art.arcane.optics.math.Vec3d;
 import org.junit.jupiter.api.Test;
 
+import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -75,5 +76,44 @@ class ApertureOcclusionTest {
         assertEquals(0, reads.get());
         assertFalse(ApertureOcclusion.hidden(eye, new Box(50000, 50001, 6000, 7000, 9000, 9200), open));
         assertTrue(reads.get() <= 3 * ApertureOcclusion.READS_PER_AXIS);
+    }
+
+    @Test
+    void clippedCamerasOnlyReadWholeLayersBeyondTheExitAndProjectFromTheOriginalEye() {
+        for (int axis = 0; axis < 3; axis++) {
+            int a = axis;
+            for (int side : new int[]{-1, 1}) {
+                var normal = List.of(Vec3d.UNIT_X, Vec3d.UNIT_Y, Vec3d.UNIT_Z).get(axis).multiply(side);
+                var eye = new Vec3d(.5, .5, .5).subtract(normal.multiply(10000));
+                var exit = new Vec3d(.5, .5, .5);
+                var target = exit.add(normal.multiply(10));
+                var box = new Box(target.subtract(new Vec3d(1, 1, 1)), target.add(new Vec3d(1, 1, 1)));
+                var reads = new AtomicInteger();
+                assertTrue(ApertureOcclusion.hiddenBeyond(eye, box, exit, normal, (x, y, z) -> {
+                    reads.incrementAndGet();
+                    int layer = side * new int[]{x, y, z}[a];
+                    assertTrue(layer >= 1 && layer < 9);
+                    return layer == 3;
+                }));
+                assertTrue(reads.get() <= ApertureOcclusion.READS_PER_AXIS);
+                assertFalse(ApertureOcclusion.hiddenBeyond(eye, box, exit, normal, (x, y, z) -> {
+                    int[] pos = {x, y, z};
+                    return side * pos[a] == 3 && pos[(a + 1) % 3] != -1;
+                }), "virtual eye far behind the exit can see the edge gap");
+                assertFalse(ApertureOcclusion.hiddenBeyond(eye, box, exit, normal.multiply(-1), (x, y, z) -> true));
+            }
+        }
+    }
+
+    @Test
+    void tiltedOrIntersectingExitCannotEstablishOcclusion() {
+        var eye = new Vec3d(.5, .5, -12.5);
+        var box = new Box(-1, 2, -1, 2, 5, 5);
+        ApertureOcclusion.Opaque noReads = (x, y, z) -> { throw new AssertionError("no valid layer"); };
+        for (Vec3d normal : List.of(Vec3d.ZERO, new Vec3d(.01, 0, 1), new Vec3d(Double.NaN, 0, 1))) {
+            assertFalse(ApertureOcclusion.hiddenBeyond(eye, box, Vec3d.ZERO, normal, noReads));
+        }
+        assertFalse(ApertureOcclusion.hiddenBeyond(eye, box, new Vec3d(0, 0, 4.2), Vec3d.UNIT_Z, noReads));
+        assertFalse(ApertureOcclusion.hiddenBeyond(eye, box, new Vec3d(0, 0, 5.1), Vec3d.UNIT_Z, noReads));
     }
 }

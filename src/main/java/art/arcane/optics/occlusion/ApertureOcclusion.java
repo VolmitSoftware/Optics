@@ -25,19 +25,41 @@ public final class ApertureOcclusion {
      * covered layers, including diagonal arrangements, may leave an opening visible.
      */
     public static boolean hidden(Vec3d eye, Box bounds, Opaque blocks) {
+        return valid(eye, bounds) && (covered(eye, bounds, blocks, 0, eye.x())
+            || covered(eye, bounds, blocks, 1, eye.y()) || covered(eye, bounds, blocks, 2, eye.z()));
+    }
+
+    /**
+     * A reflected or teleported eye can sit behind terrain that the renderer clips away.
+     * Project from the virtual eye and start testing at the first complete layer on the
+     * visible side of an axis-aligned exit. An unknown or tilted clip plane fails open.
+     */
+    public static boolean hiddenBeyond(Vec3d eye, Box bounds, Vec3d point, Vec3d normal, Opaque blocks) {
+        int axis = normal.x() != 0 ? 0 : normal.y() != 0 ? 1 : 2;
+        double direction = normal.component(axis);
+        double clip = point.component(axis);
+        if (Math.abs(direction) != 1.0 || normal.component((axis + 1) % 3) != 0 || normal.component((axis + 2) % 3) != 0
+            || !inRange(clip) || !valid(eye, bounds) || direction * (clip - eye.component(axis)) < 0) {
+            return false;
+        }
+        double nearest = direction > 0 ? bounds.min(axis) : bounds.max(axis);
+        return direction * (nearest - clip) >= 1 + NEAR_MARGIN && covered(eye, bounds, blocks, axis, clip);
+    }
+
+    private static boolean valid(Vec3d eye, Box bounds) {
         for (int axis = 0; axis < 3; axis++) {
             if (!inRange(eye.component(axis)) || !inRange(bounds.min(axis)) || !inRange(bounds.max(axis))) {
                 return false;
             }
         }
-        return covered(eye, bounds, blocks, 0) || covered(eye, bounds, blocks, 1) || covered(eye, bounds, blocks, 2);
+        return true;
     }
 
     private static boolean inRange(double coordinate) {
         return coordinate > Integer.MIN_VALUE + 2.0 && coordinate < Integer.MAX_VALUE - 2.0;
     }
 
-    private static boolean covered(Vec3d eye, Box target, Opaque blocks, int axis) {
+    private static boolean covered(Vec3d eye, Box target, Opaque blocks, int axis, double start) {
         double origin = eye.component(axis);
         int step = origin < target.min(axis) ? 1 : -1;
         double near = step > 0 ? target.min(axis) - origin : origin - target.max(axis);
@@ -56,13 +78,13 @@ public final class ApertureOcclusion {
         double maxU = -lower(a - target.max(u), near, far);
         double maxV = -lower(b - target.max(v), near, far);
         int budget = READS_PER_AXIS;
-        int layer = (int) Math.floor(origin) + step;
+        int layer = (int) Math.floor(start) + step;
         for (; budget > 0; layer += step) {
             double distance = step * (layer + .5 - origin);
             if (distance + .5 > near) {
                 return false;
             }
-            if (distance - .5 < NEAR_MARGIN) {
+            if (step * (layer + .5 - start) - .5 < NEAR_MARGIN) {
                 continue;
             }
             int left = (int) Math.floor(a + distance * minU - EDGE_MARGIN);
