@@ -143,8 +143,37 @@ final class ViewStreamExtensionDispatchTest {
         assertEquals(second, codec.decodeS2C(frames.get(1), ViewStreamCapability.ALL).message());
     }
 
+    @Test
+    void prefixedWritesAreOptInAndRetainTheSameWireFormatAndHardLimit() throws ViewStreamProtocolException {
+        var message = Probe.message(60, 7);
+        Probe probe = Probe.range(60, 62);
+        ViewStreamCodec codec = new ViewStreamCodec(List.of(probe));
+        int flags = ViewStreamLimits.FLAG_LAST | ViewStreamLimits.FLAG_RESERVED;
+        for (int size : new int[]{0, 246, 256, 24576, ViewStreamLimits.HARD_MAX_FRAME_BYTES - 10}) {
+            probe.padding = new byte[size];
+            probe.direct = false;
+            byte[] legacy = codec.encodeS2C(message, 0x12345678, flags);
+            assertEquals(0, probe.start);
+            probe.direct = true;
+            assertArrayEquals(legacy, codec.encodeS2C(message, 0x12345678, flags));
+            assertEquals(ViewStreamLimits.S2C_HEADER_BYTES, probe.start);
+            byte[] body = codec.encodeBody(message);
+            assertEquals(0, probe.start);
+            assertArrayEquals(legacy, codec.encodeS2C(message, body, 0x12345678, flags, false));
+            assertArrayEquals(codec.encodeS2C(message, body, 9, flags, true), codec.encodeS2C(message, 9, flags, true));
+            assertEquals(0, probe.start);
+        }
+        probe.padding = new byte[ViewStreamLimits.HARD_MAX_FRAME_BYTES - 9];
+        assertThrows(ViewStreamProtocolException.class, () -> codec.encodeS2C(message, 9, 0));
+        probe.direct = false;
+        assertThrows(ViewStreamProtocolException.class, () -> codec.encodeS2C(message, 9, 0));
+    }
+
     private static final class Probe implements ViewStreamExtension<Probe.Value> {
         private int encodes;
+        private int start;
+        private boolean direct;
+        private byte[] padding = new byte[0];
         private final int first;
         private final int last;
 
@@ -197,12 +226,19 @@ final class ViewStreamExtensionDispatchTest {
         }
 
         @Override
+        public boolean supportsFramedWrites() {
+            return direct;
+        }
+
+        @Override
         public void encode(Value message, ViewStreamWriter out) throws ViewStreamProtocolException {
             if (message.id() < first || message.id() > first + 1) {
                 throw new ViewStreamProtocolException("probe cannot encode " + message.id());
             }
             encodes++;
+            start = out.size();
             out.i32(message.value());
+            out.bytes(padding);
         }
 
         @Override

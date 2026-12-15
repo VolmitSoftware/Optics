@@ -115,6 +115,12 @@ public final class ViewStreamCodec {
 
     public byte[] encodeS2C(ViewStreamMessage message, int seq, int flags, boolean deflate) throws ViewStreamProtocolException {
         requireClientbound(message, flags);
+        if (!deflate && (message instanceof ViewStreamMessage.Projection || owner(message.id()).supportsFramedWrites())) {
+            ViewStreamWriter out = frameHeader(message, seq, flags, 256);
+            writeBody(out, message);
+            checkFrameSize(message, out.size());
+            return finishFrame(out);
+        }
         ViewStreamWriter body = new ViewStreamWriter(256);
         writeBody(body, message);
         return frame(message, body.rawBuffer(), body.size(), seq, flags, deflate);
@@ -147,20 +153,29 @@ public final class ViewStreamCodec {
             }
         }
         int bodyLength = payloadBody == null ? rawLength : payloadBody.length;
-        if (bodyLength + ViewStreamLimits.S2C_HEADER_BYTES > ViewStreamLimits.HARD_MAX_FRAME_BYTES) {
-            throw new ViewStreamProtocolException(name(message) + " frame of " + (bodyLength + ViewStreamLimits.S2C_HEADER_BYTES)
-                + " bytes exceeds the hard cap");
+        int length = ViewStreamLimits.S2C_HEADER_BYTES + bodyLength;
+        checkFrameSize(message, length);
+        ViewStreamWriter out = frameHeader(message, seq, outFlags, length);
+        out.bytes(payloadBody == null ? raw : payloadBody, 0, bodyLength);
+        return finishFrame(out);
+    }
+
+    private void checkFrameSize(ViewStreamMessage message, int length) throws ViewStreamProtocolException {
+        if (length < 0 || length > ViewStreamLimits.HARD_MAX_FRAME_BYTES) {
+            throw new ViewStreamProtocolException(name(message) + " frame of " + length + " bytes exceeds the hard cap");
         }
-        ViewStreamWriter out = new ViewStreamWriter(ViewStreamLimits.S2C_HEADER_BYTES + bodyLength);
+    }
+
+    private static ViewStreamWriter frameHeader(ViewStreamMessage message, int seq, int flags, int capacity) {
+        ViewStreamWriter out = new ViewStreamWriter(capacity);
         out.u8(message.id());
         out.i32(seq);
-        out.u8(outFlags);
-        if (payloadBody == null) {
-            out.bytes(raw, 0, rawLength);
-        } else {
-            out.bytes(payloadBody);
-        }
-        // This writer is private to the frame. Only tiny control messages have spare capacity.
+        out.u8(flags);
+        return out;
+    }
+
+    private static byte[] finishFrame(ViewStreamWriter out) {
+        // A large final bytes() write grows straight to the exact frame size.
         return out.size() == out.rawBuffer().length ? out.rawBuffer() : out.toByteArray();
     }
 

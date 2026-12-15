@@ -19,6 +19,15 @@ public interface ViewStreamExtension<X> {
 
     void encode(X message, ViewStreamWriter out) throws ViewStreamProtocolException;
 
+    /**
+     * Opts into appending the body directly after a frame header. The encoder must
+     * work at any writer offset and must never retain the writer or its buffer.
+     * The default keeps a separate body writer for existing extensions.
+     */
+    default boolean supportsFramedWrites() {
+        return false;
+    }
+
     X decode(int id, ViewStreamReader in) throws ViewStreamProtocolException;
 
     long capabilities();
