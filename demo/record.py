@@ -477,7 +477,7 @@ def record_variant(rig: object, args: argparse.Namespace, version: str, variant:
         loaded: str = client_log.read_text(errors='replace')
         artifacts: dict = json.loads((output / 'client-artifacts.json').read_text())
         loaded_mods: dict[str, str] = validate_loaded_mods(loaded, version, variant, artifacts)
-        provenance: dict = {'sourceDemo': identity(ROOT / 'build/libs/OpticsDemo-0.1.0.jar'),
+        provenance: dict = {'sourceDemo': identity(ROOT / 'build/libs/OpticsDemo-0.1.1.jar'),
                             'deployedDemo': identity(server / 'plugins/OpticsDemo.jar'),
                             'clientArtifacts': artifacts,
                             'clientMods': [identity(path) for path in sorted((profile / '.minecraft/mods').glob('*.jar'))],
@@ -617,7 +617,7 @@ def main() -> None:
     scenes: list[dict] = [scene for scene in sheet['scenes'] if not args.only or scene['id'] in args.only]
     if not scenes or set(args.only) - {scene['id'] for scene in scenes}:
         raise ValueError('Unknown or empty scene selection')
-    jar: Path = ROOT / 'build/libs/OpticsDemo-0.1.0.jar'
+    jar: Path = ROOT / 'build/libs/OpticsDemo-0.1.1.jar'
     if not jar.is_file():
         raise FileNotFoundError('Build the standalone demo jar before recording')
     if any(path.stat().st_mtime_ns > jar.stat().st_mtime_ns for path in (ROOT / 'src').rglob('*') if path.is_file()):
