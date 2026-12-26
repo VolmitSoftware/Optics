@@ -5,13 +5,16 @@ plugins {
 group = 'art.arcane'
 version = '0.1.1'
 
+Properties opticsProperties = new Properties()
+file('../gradle.properties').withInputStream { InputStream stream -> opticsProperties.load(stream) }
+
 repositories {
     mavenCentral()
     maven { url = uri('https://repo.papermc.io/repository/maven-public/') }
 }
 
 dependencies {
-    implementation 'art.arcane:optics:0.2.1'
+    implementation "art.arcane:optics:${opticsProperties.getProperty('opticsVersion')}"
     compileOnly 'io.papermc.paper:paper-api:26.1.2.build.74-stable'
     testImplementation 'io.papermc.paper:paper-api:26.1.2.build.74-stable'
     testImplementation 'org.junit.jupiter:junit-jupiter:5.10.2'

@@ -122,6 +122,9 @@ final class SharedRuntimeTest {
         assertTrue(SharedRuntime.compareVersions("1.0", "1.0.1") < 0);
         assertEquals(0, SharedRuntime.compareVersions("1.0", "1.0.0"));
         assertTrue(SharedRuntime.compareVersions("1.0.0", "1.0.0-beta") > 0);
+        assertTrue(SharedRuntime.compareVersions("1.0.0.0", "0.2.1") > 0);
+        assertTrue(SharedRuntime.compareVersions("1.0.0.10", "1.0.0.9") > 0);
+        assertTrue(SharedRuntime.compareVersions("1.0.1.0", "1.0.0.99") > 0);
     }
 
     @Test

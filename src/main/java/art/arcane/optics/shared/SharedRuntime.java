@@ -14,7 +14,7 @@ import java.util.Properties;
  * loaders reach the same table. The key must never start with an Optics package name: shading relocates such strings.
  */
 public final class SharedRuntime {
-    public static final String VERSION = "0.2.1";
+    public static final String VERSION = "1.0.0.0";
     public static final String PROPERTY = "optics.shared.runtime.v1";
     public static final String SERVICE = "service";
     public static final String RUNTIME_VERSION = "version";

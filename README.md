@@ -6,6 +6,22 @@ Build with Java 25 from the repository root: `./gradlew build` compiles and test
 
 Documentation lives on the Volmit wiki at `/optics`. The [Optics manual](https://github.com/VolmitSoftware/docs/blob/master/optics.md) covers transforms, shapes, animation, portals, crossing, projection, world views, entities, fidelity, ClientView and host interfaces. The [demonstrations](https://github.com/VolmitSoftware/docs/blob/master/optics/12-demonstrations.md) describe the standalone Paper demo plugin and its first-person renderer comparisons.
 
+## Versions
+
+The current version is the line `opticsVersion` in `gradle.properties`, always four numbers. JitPack builds a release from the git tag of the same name:
+
+```groovy
+repositories {
+    maven { url = uri('https://jitpack.io') }
+}
+
+dependencies {
+    implementation 'com.github.VolmitSoftware:Optics:<version>'
+}
+```
+
+To release, run `./bump.sh <version>`. It writes the new version into this repository and into the Wormholes and Adapt checkouts beside it. Commit and push, then tag that commit with the version itself, without a `v`, and push the tag.
+
 ## Skipping hidden openings
 
 Call `ApertureOcclusion.hidden(eye, bounds, blocks)` before preparing a destination. Supply the opening's enclosing box in the eye's world. The callback should return true only for a loaded, fully opaque cube. Treat missing, stale, transparent and partial blocks as open.

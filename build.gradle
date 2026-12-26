@@ -5,8 +5,17 @@ plugins {
 
 Properties opticsProperties = new Properties()
 file('gradle.properties').withInputStream { InputStream stream -> opticsProperties.load(stream) }
+String releaseVersion = opticsProperties.getProperty('opticsVersion')
 group = 'art.arcane'
-version = opticsProperties.getProperty('opticsVersion')
+version = releaseVersion
+if (gradle.parent == null && project == rootProject) {
+    String requestedVersion = providers.gradleProperty('version').getOrElse(releaseVersion)
+    if (requestedVersion ==~ /\d+\.\d+\.\d+\.\d+/ && requestedVersion != releaseVersion) {
+        throw new GradleException("Optics is ${releaseVersion} in gradle.properties, but the build was asked for ${requestedVersion}. Run ./bump.sh ${requestedVersion}, or tag the commit that carries that version.")
+    }
+    group = providers.gradleProperty('group').getOrElse('art.arcane')
+    version = requestedVersion
+}
 
 base {
     archivesName = 'optics'
@@ -36,8 +45,13 @@ tasks.withType(JavaCompile).configureEach {
     options.compilerArgs.add('-parameters')
 }
 
+tasks.named('jar', Jar).configure {
+    manifest.attributes('Implementation-Title': 'optics', 'Implementation-Version': project.version)
+}
+
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    inputs.files('bump.sh', 'gradle.properties').withPathSensitivity(PathSensitivity.RELATIVE)
     jvmArgs '--enable-native-access=ALL-UNNAMED'
     systemProperty 'optics.resourceRoots', (sourceSets.main.resources.srcDirs + sourceSets.main.output.resourcesDir)
         .collect { File directory -> directory.absolutePath }.join(File.pathSeparator)
