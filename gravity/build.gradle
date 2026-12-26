@@ -1,0 +1,28 @@
+plugins {
+    id 'base'
+    id 'maven-publish'
+}
+
+group = rootProject.group
+version = rootProject.version
+
+// The sources need Minecraft, so nothing compiles here. Consumers unpack this jar and compile the folders they need.
+TaskProvider<Jar> sourcesArchive = tasks.register('sourcesArchive', Jar) {
+    archiveBaseName = 'optics-gravity'
+    from('src') { into('src') }
+    from('optics-gravity-overlays.json')
+    manifest.attributes('Implementation-Title': 'optics-gravity', 'Implementation-Version': project.version)
+}
+
+tasks.named('assemble').configure {
+    dependsOn(sourcesArchive)
+}
+
+publishing {
+    publications {
+        gravity(MavenPublication) {
+            artifactId = 'optics-gravity'
+            artifact(sourcesArchive)
+        }
+    }
+}

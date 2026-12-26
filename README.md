@@ -16,11 +16,13 @@ repositories {
 }
 
 dependencies {
-    implementation 'com.github.VolmitSoftware:Optics:<version>'
+    implementation 'com.github.VolmitSoftware.Optics:optics:<version>'
 }
 ```
 
 To release, run `./bump.sh <version>`. It writes the new version into this repository and into the Wormholes and Adapt checkouts beside it. Commit and push, then tag that commit with the version itself, without a `v`, and push the tag.
+
+`gravity/` holds the sources for turned gravity in Minecraft mods. Each mod compiles them for its own loader and Minecraft version. JitPack serves them as `com.github.VolmitSoftware.Optics:optics-gravity:<version>`, a jar with the `src` folder and `optics-gravity-overlays.json`, which lists the version folders for each Minecraft version in the order they apply.
 
 ## Skipping hidden openings
 
