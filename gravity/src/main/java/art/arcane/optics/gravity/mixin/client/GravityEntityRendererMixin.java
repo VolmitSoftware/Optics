@@ -2,6 +2,7 @@ package art.arcane.optics.gravity.mixin.client;
 
 import art.arcane.optics.gravity.client.GravityClient;
 import art.arcane.optics.gravity.client.GravityRenderState;
+import art.arcane.optics.gravity.client.GravityRenderTransform;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.world.entity.Entity;
@@ -20,8 +21,8 @@ public abstract class GravityEntityRendererMixin {
         Quaternionf rotation = GravityClient.rotation(entity, partialTicks);
         ((GravityRenderState) state).opticsModelRotation(rotation);
         if (rotation != null && state.nameTagAttachment != null) {
-            Vector3f tag = rotation.transform(new Vector3f((float) state.nameTagAttachment.x, (float) state.nameTagAttachment.y,
-                (float) state.nameTagAttachment.z));
+            Vector3f tag = GravityRenderTransform.nameplate(rotation, (float) state.nameTagAttachment.x,
+                (float) state.nameTagAttachment.y, (float) state.nameTagAttachment.z);
             state.nameTagAttachment = new Vec3(tag.x(), tag.y(), tag.z());
         }
     }

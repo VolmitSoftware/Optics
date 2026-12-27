@@ -2,13 +2,14 @@ package art.arcane.optics.gravity.mixin.client;
 
 import art.arcane.optics.crossing.GravityFrame;
 import art.arcane.optics.gravity.MinecraftGravity;
+import art.arcane.optics.gravity.client.GravityRenderTransform;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.mojang.blaze3d.vertex.PoseStack;
 import net.minecraft.client.renderer.entity.EntityRenderer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 
@@ -22,7 +23,8 @@ public abstract class GravityEntityRendererMixin {
             original.call(poseStack, x, y, z);
             return;
         }
-        Vec3 attachment = MinecraftGravity.world(frame, new Vec3(x, y, z));
-        original.call(poseStack, (float) attachment.x, (float) attachment.y, (float) attachment.z);
+        // y already holds the half block the game adds above the attachment.
+        Vector3f plate = GravityRenderTransform.nameplate(GravityRenderTransform.orientation(frame), x, y - 0.5F, z);
+        original.call(poseStack, plate.x, plate.y + 0.5F, plate.z);
     }
 }

@@ -53,6 +53,33 @@ public class GravityRenderTransformTest {
     }
 
     @Test
+    public void nameplatesHangClearOfTheHeadInEveryFrame() {
+        float height = 1.8F;
+        float head = 0.25F;
+        for (int index = 0; index < 48; index++) {
+            AxisPermutation permutation = AxisPermutation.ofIndex(index);
+            if (permutation.reflects()) {
+                continue;
+            }
+            GravityFrame frame = new GravityFrame(permutation);
+            Vector3f anchor = GravityRenderTransform.nameplate(GravityRenderTransform.orientation(frame), 0.0F, height, 0.0F);
+            Vec3d crown = frame.toWorld(new Vec3d(0.0D, height, 0.0D));
+            assertEquals(crown.x(), anchor.x, TOLERANCE);
+            assertEquals(crown.z(), anchor.z, TOLERANCE);
+            float plateTop = anchor.y + 0.5F + 0.025F;
+            float plateBottom = anchor.y + 0.5F - 0.25F;
+            double up = frame.up().toVector().y();
+            if (up < -0.5D) {
+                assertEquals(-height - head, plateTop, 0.05D);
+            } else if (up > 0.5D) {
+                assertEquals(height + head, plateBottom, TOLERANCE);
+            } else {
+                assertEquals(head, plateBottom, TOLERANCE);
+            }
+        }
+    }
+
+    @Test
     public void previewsCarryPersistentGravityAndRestoreTheWholeCameraBasis() {
         for (int bodyIndex = 0; bodyIndex < 48; bodyIndex++) {
             AxisPermutation body = AxisPermutation.ofIndex(bodyIndex);
